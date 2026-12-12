@@ -153,8 +153,9 @@ function ProductDetailsTable({ products, closingText }: { products: ProductItem[
 function WidgetContent() {
   const searchParams = useSearchParams()
   const projectId = searchParams.get('projectId')
+  const positionParam = searchParams.get('position')
 
-  const [settings, setSettings] = useState<any>(null)
+  const [settings, setSettings] = useState<any>({ color: '#111827', position: positionParam || 'bottom-right' })
   const [open, setOpen] = useState(false)
   const [inputValue, setInputValue] = useState("")
   const [widgetTab, setWidgetTab] = useState<"accueil" | "messages" | "aide">("messages")
@@ -184,10 +185,22 @@ function WidgetContent() {
         .select('*')
         .limit(1)
         .single()
-      if (data) setSettings(data)
+      if (data) {
+        setSettings({
+          ...data,
+          position: positionParam || data.position || 'bottom-right',
+        })
+      }
     }
     fetchSettings()
-  }, [projectId])
+  }, [projectId, positionParam])
+
+  // Notify parent widget-loader.js to resize the iframe container
+  useEffect(() => {
+    if (typeof window !== 'undefined' && window.parent !== window) {
+      window.parent.postMessage({ type: 'ai-chatbot-resize', open }, '*')
+    }
+  }, [open])
 
   const handleSend = async (overrideText?: string) => {
     const textToSend = typeof overrideText === 'string' ? overrideText : inputValue;
@@ -198,7 +211,7 @@ function WidgetContent() {
 
   if (!settings) return null
 
-  const isRight = settings.position === 'bottom-right'
+  const isRight = settings.position !== 'bottom-left'
 
   // Theme pulled from settings
   const theme = {

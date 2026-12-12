@@ -34,6 +34,7 @@ import {
   Save,
   Loader2,
   AlertTriangle,
+  ShoppingBag,
 } from "lucide-react"
 import StartNode from "./StartNode"
 import ActionsDropdown from "./ActionsDropdown"
@@ -238,6 +239,32 @@ function CanvasFlowPageInner() {
   const [isPublishing, setIsPublishing] = useState(false)
   const [publishSuccess, setPublishSuccess] = useState(false)
   const [isPublished, setIsPublished] = useState<boolean | null>(null)
+  const [isPublishingShopify, setIsPublishingShopify] = useState(false)
+  const [shopifyPublishSuccess, setShopifyPublishSuccess] = useState(false)
+  const [shopifyNotice, setShopifyNotice] = useState<{
+    type: "success" | "error"
+    text: string
+  } | null>(null)
+  const [showShopifyAuthModal, setShowShopifyAuthModal] = useState(false)
+  const [shopifyTokenInput, setShopifyTokenInput] = useState("")
+  const [isConnectingShopify, setIsConnectingShopify] = useState(false)
+
+  useEffect(() => {
+    if (typeof window === "undefined") return
+    const params = new URLSearchParams(window.location.search)
+    const shopifyParam = params.get("shopify")
+    if (shopifyParam === "connected") {
+      setShopifyNotice({
+        type: "success",
+        text: 'Shopify connected! Click "Publish the update to Shopify" to push your workflow live.',
+      })
+    } else if (shopifyParam === "error") {
+      setShopifyNotice({
+        type: "error",
+        text: `Shopify connection failed (${params.get("reason") || "unknown"}).`,
+      })
+    }
+  }, [])
 
   // ── Bootstrap: load workflow list on mount ─────────────────────────────────
   useEffect(() => {
@@ -285,6 +312,90 @@ function CanvasFlowPageInner() {
       setSelectedEdgeId(null)
     },
   })
+
+  const handlePublishToShopify = useCallback(async () => {
+    if (!activeWorkflowId || isPublishingShopify) return
+    setIsPublishingShopify(true)
+    setShopifyNotice(null)
+
+    try {
+      // 1. Save all unsaved canvas edits
+      await saveWorkflow(activeWorkflowId, nodes, edges, startNodePos, activeWf?.name)
+      setSaveStatus("saved")
+
+      // 2. Publish workflow snapshot so the live widget serves the latest nodes/edges
+      const published = await publishWorkflow(activeWorkflowId)
+      if (!published) {
+        setShopifyNotice({
+          type: "error",
+          text: "Failed to publish workflow snapshot before updating Shopify.",
+        })
+        return
+      }
+      setPublishSuccess(true)
+      setTimeout(() => setPublishSuccess(false), 2000)
+
+      // 3. Push/update widget script on Shopify theme (bottom-right corner)
+      const host = window.location.origin
+      let installRes = await fetch("/api/shopify/install-widget", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          host,
+          projectId: activeWorkflowId,
+        }),
+      })
+
+      if (installRes.status === 401) {
+        // Try automatic client_credentials connect first
+        const credRes = await fetch("/api/shopify/connect-direct", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ useClientCredentials: true }),
+        })
+        if (credRes.ok) {
+          installRes = await fetch("/api/shopify/install-widget", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              host,
+              projectId: activeWorkflowId,
+            }),
+          })
+        } else {
+          setShowShopifyAuthModal(true)
+          return
+        }
+      }
+
+      const installData = (await installRes.json().catch(() => ({}))) as {
+        error?: string
+        shopDomain?: string
+      }
+
+      if (!installRes.ok) {
+        setShopifyNotice({
+          type: "error",
+          text: installData.error || "Failed to publish widget update to Shopify.",
+        })
+        return
+      }
+
+      setShopifyPublishSuccess(true)
+      setShopifyNotice({
+        type: "success",
+        text: `Published workflow to ${installData.shopDomain || "Shopify"} (bottom-right widget)!`,
+      })
+      setTimeout(() => setShopifyPublishSuccess(false), 3000)
+    } catch (err) {
+      setShopifyNotice({
+        type: "error",
+        text: err instanceof Error ? err.message : "Network error publishing to Shopify.",
+      })
+    } finally {
+      setIsPublishingShopify(false)
+    }
+  }, [activeWorkflowId, activeWf?.name, edges, isPublishingShopify, nodes, startNodePos])
 
   // ── Manual Save Action ──────────────────────────────────────────────────────
   const handleManualSave = useCallback(async () => {
@@ -1847,6 +1958,29 @@ function CanvasFlowPageInner() {
               </button>
             </div>
 
+            {/* Publish the update to Shopify Button */}
+            <button
+              onClick={handlePublishToShopify}
+              disabled={isPublishingShopify || !activeWorkflowId}
+              title="Save, publish workflow, and update the chatbot widget on your Shopify store"
+              className="flex items-center gap-1.5 rounded-xl border border-emerald-400/30 bg-gradient-to-r from-emerald-600 to-teal-600 px-3.5 py-2 text-xs font-semibold text-white shadow-[0_0_20px_rgba(16,185,129,0.3)] transition hover:from-emerald-500 hover:to-teal-500 active:scale-95 disabled:opacity-70"
+            >
+              {isPublishingShopify ? (
+                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+              ) : shopifyPublishSuccess ? (
+                <Check className="h-3.5 w-3.5" />
+              ) : (
+                <ShoppingBag className="h-3.5 w-3.5" />
+              )}
+              <span>
+                {isPublishingShopify
+                  ? "Publishing to Shopify..."
+                  : shopifyPublishSuccess
+                    ? "Published to Shopify!"
+                    : "Publish the update to Shopify"}
+              </span>
+            </button>
+
             {/* Profile Avatar */}
             <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-gradient-to-br from-indigo-500 to-purple-600 text-xs font-bold text-white shadow-xl ring-2 ring-white/10">
               M
@@ -2164,6 +2298,107 @@ function CanvasFlowPageInner() {
             .map((n) => ({ id: n.id, ...(n as any).data })) as ApiNodeData[]
         }
       />
+
+      {/* ── Shopify Notice Toast ───────────────────────────────────────────── */}
+      {shopifyNotice && (
+        <div
+          className={`fixed top-20 right-6 z-50 flex items-center gap-2.5 rounded-xl border px-4 py-3 text-xs font-medium shadow-2xl backdrop-blur-xl ${
+            shopifyNotice.type === "success"
+              ? "border-emerald-500/40 bg-emerald-950/90 text-emerald-200"
+              : "border-red-500/40 bg-red-950/90 text-red-200"
+          }`}
+        >
+          <ShoppingBag className="h-4 w-4 shrink-0" />
+          <span>{shopifyNotice.text}</span>
+          <button
+            onClick={() => setShopifyNotice(null)}
+            className="ml-2 text-white/50 hover:text-white"
+          >
+            <X className="h-3.5 w-3.5" />
+          </button>
+        </div>
+      )}
+
+      {/* ── Shopify Connect Modal (shown if OAuth / token needed) ──────────── */}
+      {showShopifyAuthModal && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-md">
+          <div className="w-[480px] rounded-2xl bg-[#0f121a] border border-white/10 shadow-2xl overflow-hidden flex flex-col text-white">
+            <div className="flex items-center justify-between border-b border-white/10 px-6 py-4">
+              <div className="flex items-center gap-2">
+                <ShoppingBag className="h-5 w-5 text-emerald-400" />
+                <h2 className="text-base font-bold text-white">Connect Shopify Store</h2>
+              </div>
+              <button
+                onClick={() => setShowShopifyAuthModal(false)}
+                className="text-white/40 hover:text-white transition"
+              >
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+
+            <div className="p-6 space-y-4 text-xs">
+              <p className="text-white/75 leading-relaxed">
+                Authorize your Shopify store once so this workflow can be published directly to the
+                bottom-right corner of your Shopify theme.
+              </p>
+
+              <button
+                onClick={() => {
+                  window.location.href = "/api/shopify/auth?returnTo=/canvas-flow"
+                }}
+                className="w-full flex items-center justify-center gap-2 rounded-xl bg-emerald-600 px-4 py-2.5 text-xs font-semibold text-white hover:bg-emerald-500 transition"
+              >
+                <ExternalLink className="h-4 w-4" />
+                <span>Connect via Shopify OAuth</span>
+              </button>
+
+              <div className="border-t border-white/10 pt-4 space-y-2">
+                <p className="text-white/60">
+                  Or paste a Shopify Admin API token (<code>shpat_...</code>):
+                </p>
+                <div className="flex gap-2">
+                  <input
+                    type="password"
+                    value={shopifyTokenInput}
+                    onChange={(e) => setShopifyTokenInput(e.target.value)}
+                    placeholder="shpat_xxxxxxxxxxxxxxxxxxxxxxxx"
+                    className="flex-1 rounded-xl border border-white/10 bg-black/40 px-3 py-2 text-xs text-white outline-none focus:border-emerald-500"
+                  />
+                  <button
+                    disabled={!shopifyTokenInput.trim() || isConnectingShopify}
+                    onClick={async () => {
+                      setIsConnectingShopify(true)
+                      try {
+                        const res = await fetch("/api/shopify/connect-direct", {
+                          method: "POST",
+                          headers: { "Content-Type": "application/json" },
+                          body: JSON.stringify({ accessToken: shopifyTokenInput.trim() }),
+                        })
+                        if (res.ok) {
+                          setShopifyTokenInput("")
+                          setShowShopifyAuthModal(false)
+                          await handlePublishToShopify()
+                        } else {
+                          const data = (await res.json().catch(() => ({}))) as { error?: string }
+                          setShopifyNotice({
+                            type: "error",
+                            text: data.error || "Invalid Shopify token.",
+                          })
+                        }
+                      } finally {
+                        setIsConnectingShopify(false)
+                      }
+                    }}
+                    className="rounded-xl bg-white/10 px-4 py-2 text-xs font-semibold text-white hover:bg-white/20 disabled:opacity-50"
+                  >
+                    {isConnectingShopify ? "Saving..." : "Save & Publish"}
+                  </button>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* ── Widget Script Modal ──────────────────────────────────────────────── */}
       {showWidgetScriptModal &&
