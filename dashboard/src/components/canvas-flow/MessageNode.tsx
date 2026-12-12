@@ -66,6 +66,25 @@ export default function MessageNode({
   const displayText = data.variants[0] || "Add message..."
   const hasButtons = data.buttons && data.buttons.length > 0
   const hasCapture = Boolean(data.saveEntireReply)
+  const cleanCaptureVar =
+    (data.captureVariable || "last_utterance").replace(/^\{+|\}+$/g, "").trim() || "last_utterance"
+
+  const renderTextWithVariables = (text: string) => {
+    const parts = text.split(/(\{[a-zA-Z0-9_-]+\})/g)
+    return parts.map((part, idx) => {
+      if (/^\{[a-zA-Z0-9_-]+\}$/.test(part)) {
+        return (
+          <span
+            key={idx}
+            className="inline-block rounded bg-purple-100/90 px-1 py-0.5 font-mono text-[11px] font-semibold text-purple-700 border border-purple-200/80 mx-0.5"
+          >
+            {part}
+          </span>
+        )
+      }
+      return <React.Fragment key={idx}>{part}</React.Fragment>
+    })
+  }
 
   return (
     <div className="relative flex items-start select-none group">
@@ -109,7 +128,7 @@ export default function MessageNode({
         >
           <div className="w-full rounded-xl bg-slate-50/90 border border-slate-100/90 px-3 py-2 text-xs font-normal text-slate-700 leading-relaxed shadow-[inset_0_1px_2px_rgba(0,0,0,0.02)]">
             <p className={`line-clamp-2 ${data.variants[0] ? 'text-slate-700' : 'text-slate-400 italic'}`}>
-              {displayText}
+              {data.variants[0] ? renderTextWithVariables(displayText) : displayText}
             </p>
           </div>
         </div>
@@ -124,7 +143,7 @@ export default function MessageNode({
               <div className="flex items-center gap-1 truncate text-[11px]">
                 <span className="font-medium text-slate-600">Save to:</span>
                 <span className="font-mono text-[10px] font-semibold text-purple-700 bg-purple-100/80 px-1.5 py-0.5 rounded border border-purple-200 truncate">
-                  {"{" + (data.captureVariable || "last_utterance") + "}"}
+                  {"{" + cleanCaptureVar + "}"}
                 </span>
               </div>
             </div>

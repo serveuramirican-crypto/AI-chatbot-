@@ -2000,13 +2000,23 @@ function CanvasFlowPageInner() {
         {(() => {
           const activeNode = nodes.find((n) => n.id === activeNodeId)
           if (activeNode?.type === "message") {
+            const canvasVars = nodes.flatMap((n) => {
+              if (n.type === "message" && n.captureVariable) return [n.captureVariable]
+              if (n.type === "set" && n.config?.assignments) {
+                return n.config.assignments.map((a) => a.label).filter(Boolean)
+              }
+              return []
+            })
             return (
               <MessageSettingsPanel
+                key={activeNode.id}
                 variants={activeNode.variants}
                 waitForInput={activeNode.waitForInput}
                 saveEntireReply={activeNode.saveEntireReply ?? false}
                 captureVariable={activeNode.captureVariable}
                 buttons={activeNode.buttons ?? []}
+                workflowVariables={canvasVars}
+                workflowId={activeWorkflowId || undefined}
                 onChangeVariants={(variants) => handleNodeUpdate({ ...activeNode, variants })}
                 onChangeWait={(waitForInput) => handleNodeUpdate({ ...activeNode, waitForInput })}
                 onChangeSaveReply={(saveEntireReply) =>
@@ -2101,6 +2111,7 @@ function CanvasFlowPageInner() {
             const setNode = activeNode as SetNodeData
             return (
               <SetSettingsPanel
+                key={setNode.id}
                 data={setNode}
                 workflowId={activeWorkflowId || undefined}
                 onChange={(updated) => handleNodeUpdate(updated)}

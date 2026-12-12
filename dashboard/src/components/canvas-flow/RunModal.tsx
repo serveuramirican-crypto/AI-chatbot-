@@ -21,7 +21,7 @@ import {
 import { MessageNodeData } from "./MessageNode";
 import { ApiNodeData } from "./ApiNode";
 import type { SetNodeData, VariableAssignment, TranscriptPropertyAssignment } from "@/types/setNode";
-import { interpolateVariables, persistExecutionVariables, updateSessionTranscriptMetadata } from "@/lib/setStore";
+import { interpolateVariables, normalizeVariableName, persistExecutionVariables, updateSessionTranscriptMetadata } from "@/lib/setStore";
 import type { AgentConfig } from "@/types/agent";
 import { useChatTheme } from "./ChatDesignPanel";
 import { supabase } from "@/lib/supabase";
@@ -311,6 +311,8 @@ export default function RunModal({
   const hasStartedRef = useRef(false);
   // Persistent session ID for the current run (one per agent node loop)
   const sessionIdRef = useRef<string | null>(null);
+  // Execution session ID for runtime variable persistence even when no Agent node is present
+  const execSessionIdRef = useRef<string>("");
   // Context of user selections across the entire flow
   const globalContextRef = useRef<string[]>([]);
   /**
@@ -402,6 +404,10 @@ export default function RunModal({
     setRunState("running");
     setCurrentNode(null);
     sessionIdRef.current = null; // Reset session on each new run
+    execSessionIdRef.current =
+      typeof crypto !== "undefined" && crypto.randomUUID
+        ? crypto.randomUUID()
+        : `exec_${Date.now()}`;
     globalContextRef.current = []; // Clear context
     globalVariablesRef.current = {}; // Clear global variables
     workflowMemoryRef.current = {}; // Clear any stale captured replies
@@ -803,14 +809,17 @@ export default function RunModal({
         addLog("log", `[Carousel] Displaying carousel cards`);
 
         const productCards: ProductItem[] = (node.cards || []).map((card: any) => ({
-          name: card.title || 'Untitled',
-          description: card.description || '',
+          name: interpolateVariables(card.title || 'Untitled', globalVariablesRef.current),
+          description: interpolateVariables(card.description || '', globalVariablesRef.current),
           image_url: card.imageUrl || '',
           link: '#',
-          buttons: card.buttons || [],
+          buttons: (card.buttons || []).map((b: any) => ({
+            ...b,
+            label: interpolateVariables(b.label || '', globalVariablesRef.current),
+          })),
         }));
 
-        const allButtons = (node.cards || []).flatMap((c: any) => c.buttons || []);
+        const allButtons = productCards.flatMap((c) => c.buttons || []);
         const hasButtons = allButtons.length > 0;
 
         const msgId = addChat({
@@ -858,127 +867,146 @@ export default function RunModal({
       }
 
       // ── Message node handling ─────────────────────────────────────────
+      if (node.type === "message" || !node.type) {
+        const rawText = node.variants?.[0]?.trim() || "(empty message)";
+        const text = interpolateVariables(rawText, globalVariablesRef.current);
+        await sleep(400);
+        addLog("log", `[Message] Sending: "${text}"`);
 
-      const text = node.variants?.[0]?.trim() || "(empty message)";
-      await sleep(400);
-      addLog("log", `[Message] Sending: "${text}"`);
-
-      const hasButtons = !!(node.buttons && node.buttons.length > 0);
-      const msgId = addChat({
-        role: "bot",
-        text,
-        buttons: hasButtons ? node.buttons : undefined,
-      });
-
-      if (node.waitForInput || hasButtons) {
-        await sleep(300);
-        addLog(
-          "log",
-          `[Node] Pausing — ${hasButtons ? "buttons present" : "waitForInput: true"}`,
-        );
-        addLog("info", "[Flow] Waiting for user input...");
-        setRunState("waiting");
-        waitingMsgIdRef.current = msgId;
-
-        const rawPayload = await new Promise<string>((resolve) => {
-          waitResolveRef.current = resolve;
+        const hasButtons = !!(node.buttons && node.buttons.length > 0);
+        const interpolatedButtons = hasButtons
+          ? node.buttons.map((b: any) => ({
+              ...b,
+              label: interpolateVariables(b.label || "", globalVariablesRef.current),
+            }))
+          : undefined;
+        const msgId = addChat({
+          role: "bot",
+          text,
+          buttons: interpolatedButtons,
         });
 
-        waitingMsgIdRef.current = null;
-        setRunState("running");
+        const hasOutgoingEdge = edges.some((e) => e.from === node.id);
+        const shouldWaitForInput =
+          hasButtons ||
+          Boolean(node.saveEntireReply) ||
+          (Boolean(node.waitForInput) && hasOutgoingEdge);
 
-        // Decode: button clicks prefixed with "BTN::"
-        const isButtonPayload = rawPayload.startsWith("BTN::");
-        const [userLabel, clickedButtonId] = isButtonPayload
-          ? rawPayload.slice(5).split("::") // ["label", "buttonId"]
-          : [rawPayload, undefined];
+        if (shouldWaitForInput) {
+          await sleep(300);
+          addLog(
+            "log",
+            `[Node] Pausing — ${hasButtons ? "buttons present" : node.saveEntireReply ? "capturing reply" : "waitForInput: true"}`,
+          );
+          addLog("info", "[Flow] Waiting for user input...");
+          setRunState("waiting");
+          waitingMsgIdRef.current = msgId;
 
-        addLog(
-          "log",
-          `[Input] Received: "${userLabel}"${clickedButtonId ? ` (button: ${clickedButtonId})` : ""}`,
-        );
-        addLog("log", "[Node] Resuming flow...");
+          const rawPayload = await new Promise<string>((resolve) => {
+            waitResolveRef.current = resolve;
+          });
 
-        if (!isButtonPayload) {
-          capturedInput = userLabel;
+          waitingMsgIdRef.current = null;
+          setRunState("running");
 
-          // ── Save entire reply: route captured text to the connected Agent node ──
-          const msgNodeTyped = node as MessageNodeData;
-          if (msgNodeTyped.saveEntireReply) {
-            const varName = msgNodeTyped.captureVariable || "last_utterance";
-            globalVariablesRef.current[varName] = userLabel;
-            addLog("info", `[Capture] Saved variable "${varName}" = "${userLabel}"`);
+          // Decode: button clicks prefixed with "BTN::"
+          const isButtonPayload = rawPayload.startsWith("BTN::");
+          const [userLabel, clickedButtonId] = isButtonPayload
+            ? rawPayload.slice(5).split("::") // ["label", "buttonId"]
+            : [rawPayload, undefined];
 
-            // Find the body-port outgoing edge (no sourceHandleId) from this Message
-            const outEdge = edges.find(
-              (e) => e.from === node.id && !e.sourceHandleId,
+          addLog(
+            "log",
+            `[Input] Received: "${userLabel}"${clickedButtonId ? ` (button: ${clickedButtonId})` : ""}`,
+          );
+          addLog("log", "[Node] Resuming flow...");
+
+          if (!isButtonPayload) {
+            capturedInput = userLabel;
+
+            // ── Save entire reply: save variable + route captured text to connected Agent node ──
+            const msgNodeTyped = node as MessageNodeData;
+            if (msgNodeTyped.saveEntireReply) {
+              const varName =
+                normalizeVariableName(msgNodeTyped.captureVariable) || "last_utterance";
+              globalVariablesRef.current[varName] = userLabel;
+              addLog("info", `[Capture] Saved variable "${varName}" = "${userLabel}"`);
+
+              const targetSessId = sessionIdRef.current || execSessionIdRef.current;
+              if (targetSessId) {
+                await persistExecutionVariables(targetSessId, globalVariablesRef.current);
+              }
+
+              // Find the body-port outgoing edge (no sourceHandleId) from this Message
+              const outEdge = edges.find(
+                (e) => e.from === node.id && !e.sourceHandleId,
+              );
+              if (outEdge) {
+                const targetNode = nodes.find((n) => n.id === outEdge.to);
+                if (
+                  targetNode &&
+                  (targetNode as unknown as { type: string }).type === "agent"
+                ) {
+                  workflowMemoryRef.current[targetNode.id] = userLabel;
+                  addLog(
+                    "info",
+                    `[Capture] Saved reply → agent node ${targetNode.id.slice(0, 8)}…: "${userLabel}"`,
+                  );
+                }
+              }
+            }
+          } else if (isButtonPayload && clickedButtonId) {
+            // ── Button → Agent context routing ────────────────────────────────────
+            const msgNodeTyped = node as MessageNodeData;
+            const clickedBtn = msgNodeTyped.buttons?.find(
+              (b) => b.id === clickedButtonId,
             );
-            if (outEdge) {
-              const targetNode = nodes.find((n) => n.id === outEdge.to);
+            const btnEdge = edges.find(
+              (e) => e.from === node.id && e.sourceHandleId === clickedButtonId,
+            );
+            if (btnEdge) {
+              const targetNode = nodes.find((n) => n.id === btnEdge.to);
               if (
                 targetNode &&
                 (targetNode as unknown as { type: string }).type === "agent"
               ) {
-                workflowMemoryRef.current[targetNode.id] = userLabel;
+                const label = clickedBtn?.label ?? userLabel;
+                workflowMemoryRef.current[targetNode.id] = label;
                 addLog(
                   "info",
-                  `[Capture] Saved reply → agent node ${targetNode.id.slice(0, 8)}…: "${userLabel}"`,
+                  `[Capture] Button "${label}" → agent node ${targetNode.id.slice(0, 8)}…`,
                 );
               }
             }
           }
-        } else if (isButtonPayload && clickedButtonId) {
-          // ── Button → Agent context routing ────────────────────────────────────
-          // When a button's handle edge leads to an Agent node, ALWAYS route the
-          // button label as the agent's first message — no toggle required.
-          const msgNodeTyped = node as MessageNodeData;
-          const clickedBtn = msgNodeTyped.buttons?.find(
-            (b) => b.id === clickedButtonId,
+
+          await sleep(300);
+
+          const { node: nextNode, deadEnd } = findNextNode(
+            node.id,
+            clickedButtonId,
           );
-          // Find the button-specific outgoing edge (sourceHandleId === buttonId)
-          const btnEdge = edges.find(
-            (e) => e.from === node.id && e.sourceHandleId === clickedButtonId,
-          );
-          if (btnEdge) {
-            const targetNode = nodes.find((n) => n.id === btnEdge.to);
-            if (
-              targetNode &&
-              (targetNode as unknown as { type: string }).type === "agent"
-            ) {
-              const label = clickedBtn?.label ?? userLabel;
-              workflowMemoryRef.current[targetNode.id] = label;
+
+          if (deadEnd || !nextNode) {
+            if (clickedButtonId) {
               addLog(
-                "info",
-                `[Capture] Button "${label}" → agent node ${targetNode.id.slice(0, 8)}…`,
+                "warn",
+                `[Flow] No edge from "${node.id.slice(0, 8)}..." for handle "${clickedButtonId}". Flow stopped.`,
               );
+              addChat({
+                role: "bot",
+                text: "⚠️ No connected path for this choice. Flow ended.",
+              });
+              setRunState("done");
+              setCurrentNode(null);
+              return;
             }
+            break;
           }
+
+          node = nextNode;
+          continue;
         }
-
-        await sleep(300);
-
-        const { node: nextNode, deadEnd } = findNextNode(
-          node.id,
-          clickedButtonId,
-        );
-
-        if (deadEnd || !nextNode) {
-          const handle = clickedButtonId ?? "default";
-          addLog(
-            "warn",
-            `[Flow] No edge from "${node.id.slice(0, 8)}..." for handle "${handle}". Flow stopped.`,
-          );
-          addChat({
-            role: "bot",
-            text: "⚠️ No connected path for this choice. Flow ended.",
-          });
-          setRunState("done");
-          setCurrentNode(null);
-          return;
-        }
-
-        node = nextNode;
-        continue;
       }
 
       // ── API node handling ─────────────────────────────────────────
@@ -986,13 +1014,8 @@ export default function RunModal({
         const apiData = node as ApiNodeData;
         addLog("info", `[API] Preparing to call API: "${apiData.name || 'Untitled API'}"`);
         
-        const interpolate = (str: string) => {
-          let res = str;
-          Object.entries(globalVariablesRef.current).forEach(([k, v]) => {
-            res = res.replace(new RegExp(`\\{${k}\\}`, 'g'), v);
-          });
-          return res;
-        };
+        const interpolate = (str: string) =>
+          interpolateVariables(str, globalVariablesRef.current);
 
         const finalUrl = interpolate(apiData.url || "");
         const bodyObj: Record<string, string> = {};
@@ -1134,8 +1157,9 @@ export default function RunModal({
         }
 
         // Persist runtime variables to Supabase workflow_execution_variables
-        if (sessionIdRef.current) {
-          await persistExecutionVariables(sessionIdRef.current, globalVariablesRef.current);
+        const targetExecSessId = sessionIdRef.current || execSessionIdRef.current;
+        if (targetExecSessId) {
+          await persistExecutionVariables(targetExecSessId, globalVariablesRef.current);
           addLog("log", `[Set Node] Persisted runtime variables to Supabase execution storage`);
         }
 
@@ -1658,6 +1682,13 @@ export default function RunModal({
                         </div>
                       </div>
                     )}
+                    {runState === "done" && chat.length > 0 && (
+                      <div className="flex items-center gap-3 my-2">
+                        <div className="flex-1 h-px bg-gray-200" />
+                        <span className="text-[11px] font-medium text-gray-400">Chat has ended</span>
+                        <div className="flex-1 h-px bg-gray-200" />
+                      </div>
+                    )}
                     <div ref={chatEndRef} />
                   </div>
                 )}
@@ -1697,7 +1728,13 @@ export default function RunModal({
                           >
                             <input
                               type="text"
-                              placeholder={runState === "waiting" ? "Écrivez votre message..." : "Message..."}
+                              placeholder={
+                                runState === "waiting"
+                                  ? "Écrivez votre message..."
+                                  : runState === "done"
+                                    ? "Chat has ended"
+                                    : "Message..."
+                              }
                               value={inputValue}
                               onChange={(e) => setInputValue(e.target.value)}
                               onKeyDown={(e) => e.key === "Enter" && handleSend()}

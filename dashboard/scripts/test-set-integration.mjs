@@ -6,12 +6,25 @@ const SUPABASE_ANON_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBh
 
 const supabase = createClient(SUPABASE_URL, SUPABASE_ANON_KEY)
 
+function normalizeVariableName(raw) {
+  if (!raw) return ''
+  return raw.replace(/^\{+|\}+$/g, '').trim()
+}
+
 function interpolateVariables(template, variables) {
   if (typeof template !== 'string') return String(template ?? '')
   if (!template) return ''
-  return template.replace(/\{([a-zA-Z0-9_]+)\}/g, (match, varName) => {
+  const varKeys = Object.keys(variables)
+  return template.replace(/\{([a-zA-Z0-9_-]+)\}/g, (match, varName) => {
+    let resolvedKey
     if (Object.prototype.hasOwnProperty.call(variables, varName)) {
-      const val = variables[varName]
+      resolvedKey = varName
+    } else {
+      const lowerName = varName.toLowerCase()
+      resolvedKey = varKeys.find((k) => k.toLowerCase() === lowerName)
+    }
+    if (resolvedKey !== undefined) {
+      const val = variables[resolvedKey]
       if (val === null || val === undefined) return ''
       return typeof val === 'object' ? JSON.stringify(val) : String(val)
     }
@@ -279,6 +292,23 @@ async function runTests() {
 
     await supabase.from('workflow_execution_variables').delete().eq('session_id', sessionA)
     await supabase.from('workflow_execution_variables').delete().eq('session_id', sessionB)
+  }
+
+  // ── TEST 13: Message Capture Variable & Case-Insensitive Interpolation ──
+  {
+    const capturedName = normalizeVariableName('{NYAAH}')
+    const runtimeVars = { [capturedName]: 'AHMED', NAME1: 'BILAL AZ' }
+    const outExact = interpolateVariables('{NYAAH}', runtimeVars)
+    const outLower = interpolateVariables('{nyaah}', runtimeVars)
+    const outSentence = interpolateVariables('YOUR NAME IS {NAME1}', runtimeVars)
+
+    assert(
+      capturedName === 'NYAAH' &&
+      outExact === 'AHMED' &&
+      outLower === 'AHMED' &&
+      outSentence === 'YOUR NAME IS BILAL AZ',
+      'Test 13: Message capture variable normalization & case-insensitive interpolation ({NYAAH} / {nyaah} -> "AHMED", YOUR NAME IS {NAME1} -> "YOUR NAME IS BILAL AZ")'
+    )
   }
 
   console.log(`\n=== RESULTS: ${passed}/${total} TESTS PASSED ===`)

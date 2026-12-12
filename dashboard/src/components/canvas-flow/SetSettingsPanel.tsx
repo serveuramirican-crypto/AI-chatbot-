@@ -465,7 +465,7 @@ export default function SetSettingsPanel({
                           onChange={(e) => {
                             const val = e.target.value
                             handleUpdateAssignment(assignment.id, { value: val })
-                            if (val.endsWith("{")) {
+                            if (val.endsWith("{") || val.endsWith("{}")) {
                               setAutocompleteTarget({ id: assignment.id, isProperty: false })
                             } else {
                               setAutocompleteTarget(null)
@@ -489,7 +489,7 @@ export default function SetSettingsPanel({
                                 type="button"
                                 onClick={() => {
                                   const currentVal = assignment.value || ""
-                                  const newVal = currentVal.replace(/\{$/, `{${v.name}}`)
+                                  const newVal = currentVal.replace(/\{\}?$/, `{${v.name}}`)
                                   handleUpdateAssignment(assignment.id, { value: newVal })
                                   setAutocompleteTarget(null)
                                 }}
@@ -701,7 +701,7 @@ export default function SetSettingsPanel({
                       onChange={(e) => {
                         const val = e.target.value
                         handleUpdateProperty(prop.id, { value: val })
-                        if (val.endsWith("{")) {
+                        if (val.endsWith("{") || val.endsWith("{}")) {
                           setAutocompleteTarget({ id: prop.id, isProperty: true })
                         } else {
                           setAutocompleteTarget(null)
@@ -725,7 +725,7 @@ export default function SetSettingsPanel({
                             type="button"
                             onClick={() => {
                               const currentVal = prop.value || ""
-                              const newVal = currentVal.replace(/\{$/, `{${v.name}}`)
+                              const newVal = currentVal.replace(/\{\}?$/, `{${v.name}}`)
                               handleUpdateProperty(prop.id, { value: newVal })
                               setAutocompleteTarget(null)
                             }}

@@ -168,13 +168,22 @@ export async function createTranscriptProperty(
 // ─── Variable Reference Interpolation ──────────────────────────────────────────
 
 /**
+ * Normalizes a variable name by stripping accidental `{` / `}` braces and whitespace.
+ */
+export function normalizeVariableName(raw: string | undefined | null): string {
+  if (!raw) return ''
+  return raw.replace(/^\{+|\}+$/g, '').trim()
+}
+
+/**
  * Resolves `{variable_name}` references inside a text template using the current
  * runtime variables map.
  * Rules:
  * 1. Safe regex substitution (NO eval, NO arbitrary code execution).
- * 2. Unresolved references remain or flag warnings.
- * 3. Does not calculate arithmetic (e.g. "{attempts} + 1" becomes "2 + 1").
- * 4. Empty string is respected.
+ * 2. Exact key match takes precedence, with case-insensitive fallback (e.g. {nyaah} -> NYAAH).
+ * 3. Unresolved references remain as-is.
+ * 4. Does not calculate arithmetic (e.g. "{attempts} + 1" becomes "2 + 1").
+ * 5. Empty string is respected.
  */
 export function interpolateVariables(
   template: string,
@@ -183,9 +192,20 @@ export function interpolateVariables(
   if (typeof template !== 'string') return String(template ?? '')
   if (!template) return ''
 
-  return template.replace(/\{([a-zA-Z0-9_]+)\}/g, (match, varName) => {
+  const varKeys = Object.keys(variables)
+
+  return template.replace(/\{([a-zA-Z0-9_-]+)\}/g, (match, varName) => {
+    let resolvedKey: string | undefined
+
     if (Object.prototype.hasOwnProperty.call(variables, varName)) {
-      const val = variables[varName]
+      resolvedKey = varName
+    } else {
+      const lowerName = varName.toLowerCase()
+      resolvedKey = varKeys.find((k) => k.toLowerCase() === lowerName)
+    }
+
+    if (resolvedKey !== undefined) {
+      const val = variables[resolvedKey]
       if (val === null || val === undefined) return ''
       return typeof val === 'object' ? JSON.stringify(val) : String(val)
     }
@@ -198,7 +218,7 @@ export function interpolateVariables(
  */
 export function extractVariableReferences(template: string): string[] {
   if (!template) return []
-  const matches = template.match(/\{([a-zA-Z0-9_]+)\}/g) || []
+  const matches = template.match(/\{([a-zA-Z0-9_-]+)\}/g) || []
   return Array.from(new Set(matches.map((m) => m.slice(1, -1))))
 }
 

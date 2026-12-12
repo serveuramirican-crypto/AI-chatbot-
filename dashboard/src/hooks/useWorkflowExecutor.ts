@@ -11,7 +11,7 @@ import {
 } from '@/lib/workflowHelpers';
 import { rowToAgentConfig } from '@/lib/agentStore';
 import type { SetNodeData, VariableAssignment, TranscriptPropertyAssignment } from '@/types/setNode';
-import { interpolateVariables, persistExecutionVariables, updateSessionTranscriptMetadata } from '@/lib/setStore';
+import { interpolateVariables, normalizeVariableName, persistExecutionVariables, updateSessionTranscriptMetadata } from '@/lib/setStore';
 
 // ── Types ──────────────────────────────────────────────────────────────────────
 export interface ChatMessage {
@@ -505,11 +505,16 @@ export function useWorkflowExecutor(projectId: string | null) {
       if (node.type === 'carousel') {
         await sleep(400);
         const productCards: ProductItem[] = (node.cards || []).map((card: any) => ({
-          name: card.title || 'Untitled', description: card.description || '',
-          image_url: card.imageUrl || '', link: '#', buttons: card.buttons || [],
+          name: interpolateVariables(card.title || 'Untitled', globalVariablesRef.current),
+          description: interpolateVariables(card.description || '', globalVariablesRef.current),
+          image_url: card.imageUrl || '', link: '#',
+          buttons: (card.buttons || []).map((b: any) => ({
+            ...b,
+            label: interpolateVariables(b.label || '', globalVariablesRef.current),
+          })),
           price: '', image: '',
         }));
-        const allButtons = (node.cards || []).flatMap((c: any) => c.buttons || []);
+        const allButtons = productCards.flatMap((c) => c.buttons || []);
         const hasButtons = allButtons.length > 0;
 
         const msgId = addChat({
@@ -538,13 +543,26 @@ export function useWorkflowExecutor(projectId: string | null) {
 
       // ── Message Node (mirrors RunModal message handling exactly) ─────────────
       if (node.type === "message" || !node.type) {
-        const text = node.variants?.[0]?.trim() || "(empty message)";
+        const rawText = node.variants?.[0]?.trim() || "(empty message)";
+        const text = interpolateVariables(rawText, globalVariablesRef.current);
         await sleep(400);
 
         const hasButtons = !!(node.buttons && node.buttons.length > 0);
-        const msgId = addChat({ role: "bot", text, buttons: hasButtons ? node.buttons : undefined });
+        const interpolatedButtons = hasButtons
+          ? node.buttons.map((b: any) => ({
+              ...b,
+              label: interpolateVariables(b.label || "", globalVariablesRef.current),
+            }))
+          : undefined;
+        const msgId = addChat({ role: "bot", text, buttons: interpolatedButtons });
 
-        if (node.waitForInput || hasButtons) {
+        const hasOutgoingEdge = edges.some(e => e.from === node.id);
+        const shouldWaitForInput =
+          hasButtons ||
+          Boolean(node.saveEntireReply) ||
+          (Boolean(node.waitForInput) && hasOutgoingEdge);
+
+        if (shouldWaitForInput) {
           setRunState("waiting");
           waitingMsgIdRef.current = msgId;
 
@@ -563,11 +581,16 @@ export function useWorkflowExecutor(projectId: string | null) {
           if (!isButtonPayload) {
             capturedInput = userLabel;
 
-            // saveEntireReply: route captured text to connected Agent node (RunModal parity)
+            // saveEntireReply: save variable + route captured text to connected Agent node (RunModal parity)
             if (node.saveEntireReply) {
-              const varName = node.captureVariable || "last_utterance";
+              const varName = normalizeVariableName(node.captureVariable) || "last_utterance";
               globalVariablesRef.current[varName] = userLabel;
               globalContextRef.current.push(userLabel);
+
+              const currentSessId = agentSessionIdRef.current || dbSessionIdRef.current;
+              if (currentSessId) {
+                await persistExecutionVariables(currentSessId, globalVariablesRef.current);
+              }
 
               const outEdge = edges.find(e => e.from === node.id && !e.sourceHandleId);
               if (outEdge) {

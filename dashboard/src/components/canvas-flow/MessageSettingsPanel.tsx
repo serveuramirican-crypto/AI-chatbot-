@@ -1,6 +1,28 @@
-import React from 'react';
-import { Play, Bold, Italic, Underline, Strikethrough, Link, History, Plus, MoreHorizontal, X, Trash2, MousePointerClick, SaveAll } from 'lucide-react';
+import React, { useState, useEffect, useRef, useMemo } from 'react';
+import {
+  Play,
+  Bold,
+  Italic,
+  Underline,
+  Strikethrough,
+  Link,
+  History,
+  Plus,
+  MoreHorizontal,
+  X,
+  Trash2,
+  MousePointerClick,
+  SaveAll,
+  Braces,
+  Check,
+} from 'lucide-react';
 import { NodeButton } from './MessageNode';
+import {
+  fetchWorkflowVariables,
+  createWorkflowVariable,
+  normalizeVariableName,
+} from '@/lib/setStore';
+import type { WorkflowVariable } from '@/types/setNode';
 
 interface MessageSettingsPanelProps {
   variants: string[];
@@ -8,6 +30,8 @@ interface MessageSettingsPanelProps {
   saveEntireReply: boolean;
   captureVariable?: string;
   buttons: NodeButton[];
+  workflowVariables?: string[];
+  workflowId?: string;
   onChangeVariants: (variants: string[]) => void;
   onChangeWait: (wait: boolean) => void;
   onChangeSaveReply: (save: boolean) => void;
@@ -16,12 +40,16 @@ interface MessageSettingsPanelProps {
   onDelete?: () => void;
 }
 
+const DEFAULT_CAPTURE_VARS = ['last_utterance', 'name', 'email', 'phone'];
+
 export default function MessageSettingsPanel({
   variants,
   waitForInput,
   saveEntireReply,
   captureVariable,
   buttons,
+  workflowVariables = [],
+  workflowId,
   onChangeVariants,
   onChangeWait,
   onChangeSaveReply,
@@ -29,12 +57,146 @@ export default function MessageSettingsPanel({
   onChangeButtons,
   onDelete,
 }: MessageSettingsPanelProps) {
+  const [dbVariables, setDbVariables] = useState<WorkflowVariable[]>([]);
+  const [isCreatingVar, setIsCreatingVar] = useState(false);
+  const [newVarInput, setNewVarInput] = useState('');
+  const [activeVarMenu, setActiveVarMenu] = useState<{
+    index: number;
+    query: string;
+    replaceStart: number;
+    replaceEnd: number;
+  } | null>(null);
+  const textareaRefs = useRef<(HTMLTextAreaElement | null)[]>([]);
+
+  useEffect(() => {
+    let mounted = true;
+    fetchWorkflowVariables(workflowId).then((vars) => {
+      if (mounted) setDbVariables(vars);
+    });
+    return () => {
+      mounted = false;
+    };
+  }, [workflowId]);
+
+  const cleanCaptureVariable = normalizeVariableName(captureVariable) || 'last_utterance';
+
+  // Deduplicated variable names combining Supabase, canvas nodes, and defaults
+  const availableVariables = useMemo(() => {
+    const map = new Map<string, string>();
+    const addName = (raw: string | undefined) => {
+      const clean = normalizeVariableName(raw);
+      if (!clean) return;
+      const lower = clean.toLowerCase();
+      if (!map.has(lower)) {
+        map.set(lower, clean);
+      }
+    };
+    workflowVariables.forEach(addName);
+    if (captureVariable) addName(captureVariable);
+    dbVariables.forEach((v) => addName(v.name));
+    DEFAULT_CAPTURE_VARS.forEach(addName);
+    return Array.from(map.values());
+  }, [dbVariables, workflowVariables, captureVariable]);
 
   // ── Variant handlers ────────────────────────────────────────────────────────
-  const handleVariantChange = (index: number, value: string) => {
+  const detectVariableTrigger = (index: number, value: string, cursorPos?: number) => {
+    const pos = cursorPos ?? value.length;
+    const beforeCursor = value.slice(0, pos);
+
+    // Case 1: User typed "{}" and cursor is right after "}"
+    if (beforeCursor.endsWith('{}')) {
+      setActiveVarMenu({
+        index,
+        query: '',
+        replaceStart: pos - 2,
+        replaceEnd: pos,
+      });
+      return;
+    }
+
+    // Case 2: User typed "{" or "{partial_name" (and handle auto-closed "}" right after cursor)
+    const match = beforeCursor.match(/\{([a-zA-Z0-9_-]*)$/);
+    if (match) {
+      const hasClosingBraceAfter = value[pos] === '}';
+      setActiveVarMenu({
+        index,
+        query: match[1] || '',
+        replaceStart: pos - match[0].length,
+        replaceEnd: hasClosingBraceAfter ? pos + 1 : pos,
+      });
+    } else if (activeVarMenu?.index === index) {
+      setActiveVarMenu(null);
+    }
+  };
+
+  const handleVariantChange = (index: number, value: string, cursorPos?: number) => {
     const next = [...variants];
     next[index] = value;
     onChangeVariants(next);
+    detectVariableTrigger(index, value, cursorPos);
+  };
+
+  const insertVariableIntoVariant = (varName: string) => {
+    if (!activeVarMenu) return;
+    const { index, replaceStart, replaceEnd } = activeVarMenu;
+    const currentText = variants[index] ?? '';
+    const token = `{${varName}}`;
+    const nextText =
+      currentText.slice(0, replaceStart) + token + currentText.slice(replaceEnd);
+
+    const next = [...variants];
+    next[index] = nextText;
+    onChangeVariants(next);
+    setActiveVarMenu(null);
+
+    const nextCursor = replaceStart + token.length;
+    requestAnimationFrame(() => {
+      const el = textareaRefs.current[index];
+      if (el) {
+        el.focus();
+        el.setSelectionRange(nextCursor, nextCursor);
+      }
+    });
+  };
+
+  const openToolbarVariableMenu = () => {
+    const targetIdx = 0;
+    const el = textareaRefs.current[targetIdx];
+    const currentText = variants[targetIdx] ?? '';
+    const cursorPos = el ? (el.selectionStart ?? currentText.length) : currentText.length;
+    setActiveVarMenu({
+      index: targetIdx,
+      query: '',
+      replaceStart: cursorPos,
+      replaceEnd: el ? (el.selectionEnd ?? cursorPos) : cursorPos,
+    });
+  };
+
+  const handleCreateInlineVariable = async () => {
+    const cleanName = normalizeVariableName(newVarInput);
+    if (!cleanName) return;
+
+    const alreadyExists = dbVariables.some(
+      (v) => v.name.toLowerCase() === cleanName.toLowerCase()
+    );
+    if (!alreadyExists) {
+      const created = await createWorkflowVariable(
+        cleanName,
+        'string',
+        'Captured from Message node',
+        '',
+        workflowId
+      );
+      if (created) {
+        setDbVariables((prev) => [...prev, created]);
+      }
+    }
+
+    if (onChangeCaptureVariable) {
+      onChangeCaptureVariable(cleanName);
+    }
+    setNewVarInput('');
+    setIsCreatingVar(false);
   };
 
   const addVariant = () => onChangeVariants([...variants, '']);
@@ -69,7 +231,10 @@ export default function MessageSettingsPanel({
   return (
     <div
       className="absolute right-4 top-4 bottom-4 w-96 bg-white rounded-xl shadow-xl border border-gray-200 flex flex-col z-50"
-      onClick={(e) => e.stopPropagation()}
+      onClick={(e) => {
+        e.stopPropagation();
+        setActiveVarMenu(null);
+      }}
       onMouseDown={(e) => e.stopPropagation()}
     >
       {/* Header */}
@@ -107,29 +272,103 @@ export default function MessageSettingsPanel({
           <Underline size={16} className="cursor-pointer hover:text-gray-900" />
           <Strikethrough size={16} className="cursor-pointer hover:text-gray-900" />
           <Link size={16} className="cursor-pointer hover:text-gray-900 mx-1" />
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              if (activeVarMenu?.index === 0) {
+                setActiveVarMenu(null);
+              } else {
+                openToolbarVariableMenu();
+              }
+            }}
+            title="Insert variable ({var})"
+            className="flex items-center gap-1 px-1.5 py-0.5 rounded bg-purple-50 hover:bg-purple-100 text-purple-600 text-[11px] font-mono font-semibold transition-colors"
+          >
+            <Braces size={12} />
+            <span>var</span>
+          </button>
           <History size={16} className="cursor-pointer hover:text-gray-900 ml-auto" />
         </div>
 
         {/* Variants */}
         <div className="space-y-3 mb-4">
-          {variants.map((variant, index) => (
-            <div key={index} className="relative group">
-              <textarea
-                value={variant}
-                onChange={(e) => handleVariantChange(index, e.target.value)}
-                placeholder="Enter message"
-                className="w-full min-h-[100px] p-3 border border-gray-200 rounded-lg text-sm text-gray-800 focus:outline-none focus:ring-2 focus:ring-blue-500 resize-y"
-              />
-              {variants.length > 1 && (
-                <button
-                  onClick={() => removeVariant(index)}
-                  className="absolute top-2 right-2 p-1 bg-white text-red-500 hover:bg-red-50 rounded-md opacity-0 group-hover:opacity-100 transition-opacity shadow-sm border border-gray-100"
-                >
-                  <X size={14} />
-                </button>
-              )}
-            </div>
-          ))}
+          {variants.map((variant, index) => {
+            const showVarAutocomplete = activeVarMenu?.index === index;
+            const filteredVars = showVarAutocomplete
+              ? availableVariables.filter((v) =>
+                v.toLowerCase().includes(activeVarMenu.query.toLowerCase())
+              )
+              : [];
+
+            return (
+              <div key={index} className="relative group">
+                <textarea
+                  ref={(el) => {
+                    textareaRefs.current[index] = el;
+                  }}
+                  value={variant}
+                  onChange={(e) =>
+                    handleVariantChange(index, e.target.value, e.target.selectionStart ?? undefined)
+                  }
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    detectVariableTrigger(index, variant, e.currentTarget.selectionStart ?? undefined);
+                  }}
+                  onKeyUp={(e) =>
+                    detectVariableTrigger(index, e.currentTarget.value, e.currentTarget.selectionStart ?? undefined)
+                  }
+                  placeholder="Enter message (type { or {} to choose a variable)"
+                  className="w-full min-h-[100px] p-3 border border-gray-200 rounded-lg text-sm text-gray-800 focus:outline-none focus:ring-2 focus:ring-blue-500 resize-y"
+                />
+                {variants.length > 1 && (
+                  <button
+                    onClick={() => removeVariant(index)}
+                    className="absolute top-2 right-2 p-1 bg-white text-red-500 hover:bg-red-50 rounded-md opacity-0 group-hover:opacity-100 transition-opacity shadow-sm border border-gray-100"
+                  >
+                    <X size={14} />
+                  </button>
+                )}
+
+                {showVarAutocomplete && (
+                  <div
+                    className="absolute left-0 right-0 top-full mt-1 bg-white rounded-xl shadow-xl border border-gray-200 z-50 p-1 max-h-44 overflow-y-auto"
+                    onClick={(e) => e.stopPropagation()}
+                  >
+                    <div className="flex items-center justify-between px-2 py-1 text-[10px] font-bold text-gray-400 uppercase tracking-wider">
+                      <span>Insert Variable</span>
+                      <button
+                        type="button"
+                        onClick={() => setActiveVarMenu(null)}
+                        className="text-gray-400 hover:text-gray-700"
+                      >
+                        <X size={12} />
+                      </button>
+                    </div>
+                    {filteredVars.length === 0 ? (
+                      <p className="px-2 py-1.5 text-xs text-gray-400 italic">
+                        No matching variables
+                      </p>
+                    ) : (
+                      filteredVars.map((varName) => (
+                        <button
+                          key={varName}
+                          type="button"
+                          onClick={() => insertVariableIntoVariant(varName)}
+                          className="w-full text-left px-2 py-1.5 rounded-lg hover:bg-purple-50 flex items-center justify-between text-xs text-gray-700 transition-colors"
+                        >
+                          <span className="font-mono font-semibold text-purple-700">
+                            {"{" + varName + "}"}
+                          </span>
+                          <span className="text-[10px] text-gray-400">variable</span>
+                        </button>
+                      ))
+                    )}
+                  </div>
+                )}
+              </div>
+            );
+          })}
         </div>
 
         {/* Variants footer */}
@@ -165,17 +404,15 @@ export default function MessageSettingsPanel({
               {buttons.map((btn) => (
                 <div
                   key={btn.id}
-                  className={`flex flex-col rounded-lg border px-2 py-1.5 transition-colors ${
-                    btn.saveAsContext
+                  className={`flex flex-col rounded-lg border px-2 py-1.5 transition-colors ${btn.saveAsContext
                       ? 'border-indigo-200 bg-indigo-50/60'
                       : 'border-blue-100 bg-blue-50/60'
-                  }`}
+                    }`}
                 >
                   {/* Button label row */}
                   <div className="flex items-center gap-2">
-                    <span className={`flex h-5 w-5 shrink-0 items-center justify-center rounded ${
-                      btn.saveAsContext ? 'bg-indigo-100 text-indigo-500' : 'bg-blue-100 text-blue-500'
-                    }`}>
+                    <span className={`flex h-5 w-5 shrink-0 items-center justify-center rounded ${btn.saveAsContext ? 'bg-indigo-100 text-indigo-500' : 'bg-blue-100 text-blue-500'
+                      }`}>
                       <MousePointerClick size={11} />
                     </span>
                     <input
@@ -204,9 +441,8 @@ export default function MessageSettingsPanel({
                       />
                       <div className="w-7 h-4 bg-gray-200 rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-3 after:w-3 after:transition-all peer-checked:bg-indigo-500" />
                     </div>
-                    <span className={`text-[11px] font-medium ${
-                      btn.saveAsContext ? 'text-indigo-600' : 'text-gray-400'
-                    }`}>
+                    <span className={`text-[11px] font-medium ${btn.saveAsContext ? 'text-indigo-600' : 'text-gray-400'
+                      }`}>
                       Save as context
                     </span>
                     {btn.saveAsContext && (
@@ -258,33 +494,70 @@ export default function MessageSettingsPanel({
             </div>
 
             {saveEntireReply && (
-              <div className="mt-1 bg-gray-50 border border-gray-200 rounded-lg p-3">
-                <label className="block text-xs font-medium text-gray-700 mb-1.5">Save entire reply to...</label>
+              <div className="mt-1 bg-gray-50 border border-gray-200 rounded-lg p-3 space-y-2">
+                <label className="block text-xs font-medium text-gray-700">Save entire reply to...</label>
                 <div className="relative">
                   <select
                     className="w-full bg-white border border-gray-200 rounded-md py-1.5 px-2 text-sm text-gray-800 focus:outline-none focus:ring-2 focus:ring-blue-500"
-                    value={captureVariable || 'last_utterance'}
+                    value={cleanCaptureVariable}
                     onChange={(e) => {
                       if (e.target.value === 'create_new') {
-                        const val = prompt('Enter new variable name (e.g. name, email, phone):');
-                        if (val && val.trim() !== '' && onChangeCaptureVariable) {
-                          onChangeCaptureVariable(val.trim());
-                        }
+                        setIsCreatingVar(true);
                       } else if (onChangeCaptureVariable) {
+                        setIsCreatingVar(false);
                         onChangeCaptureVariable(e.target.value);
                       }
                     }}
                   >
-                    <option value="last_utterance">last_utterance</option>
-                    <option value="name">name</option>
-                    <option value="email">email</option>
-                    <option value="phone">phone</option>
-                    {captureVariable && !['last_utterance', 'name', 'email', 'phone'].includes(captureVariable) && (
-                      <option value={captureVariable}>{captureVariable}</option>
-                    )}
-                    <option value="create_new" className="font-medium text-blue-600">Create variable...</option>
+                    {availableVariables.map((vName) => (
+                      <option key={vName} value={vName}>
+                        {vName}
+                      </option>
+                    ))}
+                    <option value="create_new" className="font-medium text-blue-600">
+                      + Create variable...
+                    </option>
                   </select>
                 </div>
+
+                {isCreatingVar && (
+                  <div className="flex items-center gap-1.5 pt-1">
+                    <input
+                      type="text"
+                      value={newVarInput}
+                      onChange={(e) => setNewVarInput(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter') {
+                          e.preventDefault();
+                          handleCreateInlineVariable();
+                        }
+                      }}
+                      placeholder="e.g. NYAAH or customer_name"
+                      autoFocus
+                      className="flex-1 bg-white border border-blue-300 rounded-md px-2 py-1 text-xs text-gray-800 focus:outline-none focus:ring-2 focus:ring-blue-500"
+                    />
+                    <button
+                      type="button"
+                      onClick={handleCreateInlineVariable}
+                      disabled={!normalizeVariableName(newVarInput)}
+                      className="p-1.5 rounded-md bg-blue-600 text-white hover:bg-blue-700 disabled:opacity-40 transition-colors"
+                      title="Save variable"
+                    >
+                      <Check size={13} />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setIsCreatingVar(false);
+                        setNewVarInput('');
+                      }}
+                      className="p-1.5 rounded-md bg-white border border-gray-200 text-gray-500 hover:text-gray-800 transition-colors"
+                      title="Cancel"
+                    >
+                      <X size={13} />
+                    </button>
+                  </div>
+                )}
               </div>
             )}
           </div>
