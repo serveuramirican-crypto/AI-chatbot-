@@ -288,7 +288,7 @@ You have access to the user's current selections here: {{user_context}}
 
   let prompt = agentConfig.instructions || defaultInstructions;
   prompt = prompt.replace(/\{\{user_context\}\}/g, userContext ? userContext : 'No selections yet');
-  
+
   prompt += `\n\nCRITICAL: NEVER output tool calls, function names, or raw database queries in your visible text response. You must use the designated tool calling API silently to fetch data before speaking.`
 
   if (hasKnowledgeBaseTool) {
@@ -361,11 +361,12 @@ ${examplesFormatted}
 // Call OpenRouter via native fetch (no SDK required)
 // ─────────────────────────────────────────────────────────────────────────────
 
-async function callOpenRouter(
+async function callLLMChatCompletions(
   apiKey: string,
   model: string,
   messages: ChatMessage[],
-  tools?: any[]
+  tools?: any[],
+  useDirectOpenAI = false
 ): Promise<any> {
   const bodyPayload: any = {
     model,
@@ -376,20 +377,30 @@ async function callOpenRouter(
     bodyPayload.tools = tools
   }
 
-  const res = await fetch('https://openrouter.ai/api/v1/chat/completions', {
+  const endpoint = useDirectOpenAI
+    ? 'https://api.openai.com/v1/chat/completions'
+    : 'https://openrouter.ai/api/v1/chat/completions'
+
+  const headers: Record<string, string> = {
+    'Authorization': `Bearer ${apiKey}`,
+    'Content-Type': 'application/json',
+  }
+  if (!useDirectOpenAI) {
+    headers['HTTP-Referer'] = 'http://localhost:3000'
+    headers['X-Title'] = 'Agent Studio Orchestrator'
+  }
+
+  const res = await fetch(endpoint, {
     method: 'POST',
-    headers: {
-      'Authorization': `Bearer ${apiKey}`,
-      'Content-Type': 'application/json',
-      'HTTP-Referer': 'http://localhost:3000',
-      'X-Title': 'Agent Studio Orchestrator',
-    },
+    headers,
     body: JSON.stringify(bodyPayload),
   })
 
   if (!res.ok) {
     const errText = await res.text()
-    throw new Error(`OpenRouter API error ${res.status}: ${errText}`)
+    throw new Error(
+      `${useDirectOpenAI ? 'OpenAI' : 'OpenRouter'} API error ${res.status}: ${errText}`
+    )
   }
 
   const data = await res.json()
@@ -479,16 +490,30 @@ export async function POST(req: Request) {
 
     const systemInstruction = buildSystemPrompt(agentRecord, hasProductsDbTool, hasButtonsTool, hasProductDisplayTool, hasKnowledgeBaseTool, hasResponseExampleTool, userContext)
 
+    const isDirectOpenAIModel =
+      agentRecord.model_id === 'openai/direct-gpt-4o' ||
+      agentRecord.model_id === 'openai/direct-gpt-4o-mini'
+
+    const rawDbKey = (agentRecord.api_key || '').trim()
+    const isDirectOpenAIKey =
+      rawDbKey.startsWith('sk-') && !rawDbKey.startsWith('sk-or-')
+
+    const useDirectOpenAI = isDirectOpenAIModel || isDirectOpenAIKey
+
     // Determine which API key and model to use.
-    // Priority: DB api_key → OPENROUTER_API_KEY env var → hardcoded fallback
-    const apiKey =
-      agentRecord.api_key ||
-      process.env.OPENROUTER_API_KEY ||
-      OPENROUTER_API_KEY
+    const apiKey = useDirectOpenAI
+      ? rawDbKey || process.env.OPENAI_API_KEY || ''
+      : rawDbKey || process.env.OPENROUTER_API_KEY || OPENROUTER_API_KEY
 
     // Determine model
     let model = OPENROUTER_MODEL
-    if (agentRecord.model_id === 'openrouter/custom' && agentRecord.custom_model_id) {
+    if (useDirectOpenAI) {
+      model =
+        agentRecord.model_id === 'openai/direct-gpt-4o' ||
+        agentRecord.model_id === 'gpt-4o'
+          ? 'gpt-4o'
+          : 'gpt-4o-mini'
+    } else if (agentRecord.model_id === 'openrouter/custom' && agentRecord.custom_model_id) {
       model = agentRecord.custom_model_id
     } else if (agentRecord.model_id && agentRecord.model_id !== 'openrouter/custom') {
       // Map internal model ids to OpenRouter model strings
@@ -547,7 +572,7 @@ export async function POST(req: Request) {
     for (const apiTool of apiTools) {
       const config = apiTool.config || {}
       const apiConfig = config.apiConfig || {}
-      
+
       const parameters: any = {
         type: 'object',
         properties: {},
@@ -588,7 +613,13 @@ export async function POST(req: Request) {
     const maxSteps = 5
 
     for (let i = 0; i < maxSteps; i++) {
-      const message = await callOpenRouter(apiKey, model, currentMessages, toolsPayload)
+      const message = await callLLMChatCompletions(
+        apiKey,
+        model,
+        currentMessages,
+        toolsPayload,
+        useDirectOpenAI
+      )
 
       if (message.tool_calls && message.tool_calls.length > 0) {
         currentMessages.push(message)
@@ -704,9 +735,9 @@ export async function POST(req: Request) {
               const toolArgs = toolCall.function.arguments ? JSON.parse(toolCall.function.arguments) : {}
               const config = mappedApiTool.config || {}
               const apiConfig = config.apiConfig || {}
-              
+
               let finalUrl = apiConfig.url || ''
-              
+
               // Replace URL variables {variable} with args or ''
               const urlRegex = /\{([^}]+)\}/g
               finalUrl = finalUrl.replace(urlRegex, (_: string, key: string) => {
@@ -760,7 +791,7 @@ export async function POST(req: Request) {
                 } else {
                   const controller = new AbortController()
                   const timeoutId = setTimeout(() => controller.abort(), (apiConfig.timeout || 10) * 1000)
-                  
+
                   const res = await fetch(finalUrl, {
                     method: apiConfig.method || 'GET',
                     headers,
@@ -768,11 +799,11 @@ export async function POST(req: Request) {
                     signal: controller.signal
                   })
                   clearTimeout(timeoutId)
-                  
+
                   if (!res.ok) {
                     throw new Error(`API returned ${res.status}: ${res.statusText}`)
                   }
-                  
+
                   if (config.captureResponse) {
                     const data = await res.json()
                     resultText = JSON.stringify(data)
@@ -780,7 +811,7 @@ export async function POST(req: Request) {
                     resultText = 'Action completed successfully.'
                   }
                 }
-                
+
                 currentMessages.push({
                   role: 'tool',
                   name: toolCall.function.name,

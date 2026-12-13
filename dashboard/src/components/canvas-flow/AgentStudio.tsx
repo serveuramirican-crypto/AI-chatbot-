@@ -60,6 +60,8 @@ import type {
 const MODEL_OPTIONS: { value: ModelId; label: string; provider: string }[] = [
   { value: 'gpt-4o', label: 'GPT-4o', provider: 'OpenAI' },
   { value: 'gpt-4o-mini', label: 'GPT-4o mini', provider: 'OpenAI' },
+  { value: 'openai/direct-gpt-4o', label: 'OpenAI API (GPT-4o)', provider: 'OpenAI Key' },
+  { value: 'openai/direct-gpt-4o-mini', label: 'OpenAI API (GPT-4o mini)', provider: 'OpenAI Key' },
   { value: 'claude-3-5-sonnet', label: 'Claude 3.5 Sonnet', provider: 'Anthropic' },
   { value: 'claude-3-5-haiku', label: 'Claude 3.5 Haiku', provider: 'Anthropic' },
   { value: 'openrouter/custom', label: 'OpenRouter (Custom)', provider: 'OpenRouter' },
@@ -1049,7 +1051,7 @@ function ModelSelector({ value, onChange }: { value: ModelId; onChange: (v: Mode
         <ChevronDown className="h-3 w-3 text-gray-400" />
       </button>
       {open && (
-        <div className="absolute right-0 top-full z-50 mt-1 w-48 rounded-xl border border-gray-100 bg-white py-1 shadow-xl">
+        <div className="absolute right-0 top-full z-50 mt-1 w-64 rounded-xl border border-gray-100 bg-white py-1 shadow-xl">
           {MODEL_OPTIONS.map((m) => (
             <button
               key={m.value}

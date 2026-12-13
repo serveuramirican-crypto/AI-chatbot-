@@ -7,6 +7,8 @@
 export type ModelId =
   | 'gpt-4o'
   | 'gpt-4o-mini'
+  | 'openai/direct-gpt-4o'
+  | 'openai/direct-gpt-4o-mini'
   | 'claude-3-5-sonnet'
   | 'claude-3-5-haiku'
   | 'openrouter/custom'
