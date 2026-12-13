@@ -1,6 +1,6 @@
 import { sanitizeShopDomain } from "../shopify"
 import { getSupabaseAdmin } from "../supabase-server"
-import type { TenantRow } from "@/types/database"
+import type { TenantRow } from "../../types/database"
 
 export async function resolveOrCreateTenant(
   shopDomain: string,

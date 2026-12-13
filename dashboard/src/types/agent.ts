@@ -40,6 +40,13 @@ export type SystemToolId =
   | 'end'
   | 'query_products_db'
   | 'response_example'
+  | 'shopify_product_search'
+  | 'shopify_inventory'
+  | 'shopify_cart_checkout'
+  | 'shopify_order_tracking'
+  | 'shopify_return_requests'
+  | 'shopify_support_tickets'
+  | 'shopify_human_handoff'
 
 export const QUERY_PRODUCTS_DB_TOOL_SCHEMA = {
   name: 'query_products_db',
@@ -165,6 +172,93 @@ export const PROPOSE_CART_ACTION_TOOL_SCHEMA = {
       image_url: { type: 'string', description: 'Optional product image URL' },
     },
     required: ['action', 'product_title'],
+  },
+} as const
+
+export const CHECK_SHOPIFY_INVENTORY_TOOL_SCHEMA = {
+  name: 'check_shopify_inventory',
+  description:
+    'Checks real-time Shopify stock quantities (available and on-hand across locations) for a specific ProductVariant ID.',
+  parameters: {
+    type: 'object',
+    properties: {
+      variant_id: {
+        type: 'string',
+        description: 'Shopify ProductVariant GID or numeric ID',
+      },
+    },
+    required: ['variant_id'],
+  },
+} as const
+
+export const LOOKUP_VERIFIED_ORDER_TOOL_SCHEMA = {
+  name: 'lookup_verified_order',
+  description:
+    'Looks up a Shopify order status, payment status, line items, and shipment tracking info. Requires BOTH order number and customer email for verification.',
+  parameters: {
+    type: 'object',
+    properties: {
+      order_name: { type: 'string', description: 'Order number (e.g. #1001 or 1001)' },
+      customer_email: { type: 'string', description: 'Customer email address for verification' },
+    },
+    required: ['order_name', 'customer_email'],
+  },
+} as const
+
+export const CREATE_RETURN_REQUEST_TOOL_SCHEMA = {
+  name: 'create_return_request',
+  description:
+    'Submits a customer return request into the dashboard for human review (never auto-approves refunds).',
+  parameters: {
+    type: 'object',
+    properties: {
+      order_id: { type: 'string', description: 'Shopify Order ID' },
+      order_name: { type: 'string', description: 'Order number (e.g. #1001)' },
+      reason: { type: 'string', description: 'Customer return reason' },
+      items: {
+        type: 'array',
+        items: {
+          type: 'object',
+          properties: {
+            title: { type: 'string' },
+            quantity: { type: 'number' },
+          },
+          required: ['title', 'quantity'],
+        },
+      },
+    },
+    required: ['order_id', 'order_name', 'reason', 'items'],
+  },
+} as const
+
+export const CREATE_SUPPORT_TICKET_TOOL_SCHEMA = {
+  name: 'create_support_ticket',
+  description:
+    'Creates a customer support ticket in the dashboard for follow-up.',
+  parameters: {
+    type: 'object',
+    properties: {
+      subject: { type: 'string', description: 'Short ticket subject' },
+      summary: { type: 'string', description: 'Detailed summary of the customer issue' },
+      category: { type: 'string', description: 'Category (e.g. shipping, order, product, billing)' },
+      priority: { type: 'string', enum: ['low', 'normal', 'high', 'urgent'] },
+      order_name: { type: 'string', description: 'Optional related order number' },
+      customer_email: { type: 'string', description: 'Optional customer email (stored masked)' },
+    },
+    required: ['subject', 'summary'],
+  },
+} as const
+
+export const ESCALATE_TO_HUMAN_TOOL_SCHEMA = {
+  name: 'escalate_to_human',
+  description:
+    'Escalates the conversation to a live human support agent and marks the chat session as taken over.',
+  parameters: {
+    type: 'object',
+    properties: {
+      reason: { type: 'string', description: 'Reason for escalating to human support' },
+    },
+    required: ['reason'],
   },
 } as const
 

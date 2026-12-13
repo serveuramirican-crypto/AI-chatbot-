@@ -69,14 +69,18 @@ export async function getStoredShopifySession(
   }
 
   // 2. Fallback to httpOnly cookie session
-  const cookieStore = await cookies()
-  const token = cookieStore.get(TOKEN_COOKIE)?.value || ""
-  const shop = sanitizeShopDomain(
-    cookieStore.get(SHOP_COOKIE)?.value || targetShop
-  )
+  try {
+    const cookieStore = await cookies()
+    const token = cookieStore.get(TOKEN_COOKIE)?.value || ""
+    const shop = sanitizeShopDomain(
+      cookieStore.get(SHOP_COOKIE)?.value || targetShop
+    )
 
-  if (token && shop) {
-    return { tenantId: null, shopDomain: shop, accessToken: token, source: "cookie" }
+    if (token && shop) {
+      return { tenantId: null, shopDomain: shop, accessToken: token, source: "cookie" }
+    }
+  } catch {
+    // cookies() unavailable outside Next.js request scope (e.g., unit tests/background jobs)
   }
 
   return { tenantId: null, shopDomain: targetShop, accessToken: "", source: "none" }

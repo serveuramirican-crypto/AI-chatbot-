@@ -28,6 +28,12 @@ import {
   Search,
   Loader2,
   MessageSquare,
+  ShoppingBag,
+  ShoppingCart,
+  PackageCheck,
+  PackageSearch,
+  Ticket,
+  UserCheck,
 } from "lucide-react"
 import {
   useAgent,
@@ -131,9 +137,72 @@ const SYSTEM_TOOLS: ToolDef[] = [
   },
 ]
 
+interface ShopifyCapabilityDef extends ToolDef {
+  group: 'Sales' | 'Support'
+}
+
+const SHOPIFY_CAPABILITIES: ShopifyCapabilityDef[] = [
+  {
+    id: 'shopify_product_search',
+    label: 'Shopify Product Search & Compare',
+    group: 'Sales',
+    icon: <ShoppingBag className="h-4 w-4" />,
+    trigger:
+      'Searches live Shopify products, variants, prices, and availability via GraphQL (2026-10) and compares up to 4 products side by side.',
+  },
+  {
+    id: 'shopify_inventory',
+    label: 'Shopify Live Inventory',
+    group: 'Sales',
+    icon: <PackageCheck className="h-4 w-4" />,
+    trigger:
+      'Checks exact available and on-hand stock quantities across store locations for any Shopify ProductVariant.',
+  },
+  {
+    id: 'shopify_cart_checkout',
+    label: 'Shopify Cart & Checkout',
+    group: 'Sales',
+    icon: <ShoppingCart className="h-4 w-4" />,
+    trigger:
+      'Proposes adding, updating, or removing items in the Shopify cart (always requiring explicit customer confirmation) and redirects to /checkout.',
+  },
+  {
+    id: 'shopify_order_tracking',
+    label: 'Shopify Order Tracking',
+    group: 'Support',
+    icon: <PackageSearch className="h-4 w-4" />,
+    trigger:
+      'Looks up verified Shopify order status, payment status, and shipment tracking URLs after verifying order number + customer email.',
+  },
+  {
+    id: 'shopify_return_requests',
+    label: 'Shopify Return Requests',
+    group: 'Support',
+    icon: <RotateCcw className="h-4 w-4" />,
+    trigger:
+      'Collects and saves customer return requests into Supabase for human review (never auto-approves refunds).',
+  },
+  {
+    id: 'shopify_support_tickets',
+    label: 'Shopify Support Tickets',
+    group: 'Support',
+    icon: <Ticket className="h-4 w-4" />,
+    trigger:
+      'Creates structured customer support tickets in the dashboard with masked customer email for follow-up.',
+  },
+  {
+    id: 'shopify_human_handoff',
+    label: 'Human Support Escalation',
+    group: 'Support',
+    icon: <UserCheck className="h-4 w-4" />,
+    trigger:
+      'Escalates complex conversations to a live human support agent and marks the chat session as taken over in /chats.',
+  },
+]
+
 /** Factory: default trigger text per tool id (used for Reset) */
 const DEFAULT_TRIGGER: Record<SystemToolId, string> = Object.fromEntries(
-  SYSTEM_TOOLS.map((t) => [t.id, t.trigger])
+  [...SYSTEM_TOOLS, ...SHOPIFY_CAPABILITIES].map((t) => [t.id, t.trigger])
 ) as Record<SystemToolId, string>
 
 const INSTRUCTION_PRESETS: { label: string; instructions: string }[] = [
@@ -1469,6 +1538,119 @@ export default function AgentStudio({ apiNodes = [] }: { apiNodes?: ApiNodeData[
                         relative h-5 w-9 shrink-0 rounded-full transition-colors
                         ${enabled
                           ? isActive ? 'bg-white/30' : 'bg-blue-500'
+                          : isActive ? 'bg-white/20' : 'bg-gray-200'}
+                      `}
+                    >
+                      <span
+                        className={`
+                          absolute top-0.5 left-0.5 h-4 w-4 rounded-full bg-white shadow transition-transform
+                          ${enabled ? 'translate-x-4' : 'translate-x-0'}
+                        `}
+                      />
+                    </button>
+                  </div>
+                )
+              })}
+            </div>
+
+            {/* ── Shopify Capabilities (Phases 1–4) ───────────────────────────── */}
+            <div className="px-4 pt-3 pb-2 flex items-center justify-between border-t border-gray-100">
+              <div>
+                <h2 className="text-sm font-semibold text-gray-800 flex items-center gap-1.5">
+                  <ShoppingBag className="h-3.5 w-3.5 text-emerald-600" />
+                  Shopify Capabilities
+                </h2>
+                {!configBoxOpen && (
+                  <p className="mt-0.5 text-[11px] text-gray-400">
+                    Activate or deactivate live store & support tools
+                  </p>
+                )}
+              </div>
+              <button
+                onClick={() => {
+                  const allEnabled = SHOPIFY_CAPABILITIES.every(
+                    (c) => agent.tools.find((t) => t.id === c.id)?.enabled
+                  )
+                  const nextVal = !allEnabled
+                  const shopifyMap = new Map(
+                    SHOPIFY_CAPABILITIES.map((c) => [c.id, nextVal])
+                  )
+                  const existingIds = new Set(agent.tools.map((t) => t.id))
+                  const updated = agent.tools.map((t) =>
+                    shopifyMap.has(t.id as SystemToolId)
+                      ? { ...t, enabled: nextVal }
+                      : t
+                  )
+                  for (const cap of SHOPIFY_CAPABILITIES) {
+                    if (!existingIds.has(cap.id)) {
+                      updated.push({ id: cap.id, enabled: nextVal })
+                    }
+                  }
+                  updateAgent(agent.id, { tools: updated })
+                }}
+                className="rounded-md bg-emerald-50 px-2 py-1 text-[10px] font-semibold text-emerald-700 hover:bg-emerald-100 transition"
+              >
+                {SHOPIFY_CAPABILITIES.every(
+                  (c) => agent.tools.find((t) => t.id === c.id)?.enabled
+                )
+                  ? 'Disable All'
+                  : 'Enable All'}
+              </button>
+            </div>
+
+            <div className="px-2 pb-3">
+              {SHOPIFY_CAPABILITIES.map((capDef) => {
+                const toolConfig = agent.tools.find((t) => t.id === capDef.id)
+                const enabled = toolConfig?.enabled ?? false
+                const isActive = selectedCapabilityId === capDef.id
+
+                return (
+                  <div
+                    key={capDef.id}
+                    onClick={() => handleCapabilityClick(capDef.id)}
+                    className={`
+                      flex cursor-pointer select-none items-center gap-2.5 rounded-xl px-3 py-2.5
+                      transition-all duration-150
+                      ${isActive
+                        ? 'bg-emerald-600 shadow-sm'
+                        : 'hover:bg-gray-50'}
+                    `}
+                  >
+                    <span className={isActive ? 'text-white' : enabled ? 'text-emerald-600' : 'text-gray-400'}>
+                      {capDef.icon}
+                    </span>
+                    <span
+                      className={`flex-1 text-sm font-medium ${isActive
+                          ? 'text-white'
+                          : enabled
+                            ? 'text-gray-800'
+                            : 'text-gray-400'
+                        }`}
+                    >
+                      {capDef.label}
+                    </span>
+                    <span
+                      className={`rounded px-1.5 py-0.5 text-[10px] font-medium ${
+                        isActive
+                          ? 'bg-white/20 text-white'
+                          : capDef.group === 'Sales'
+                            ? 'bg-emerald-50 text-emerald-700'
+                            : 'bg-blue-50 text-blue-700'
+                      }`}
+                    >
+                      {capDef.group}
+                    </span>
+                    <button
+                      role="switch"
+                      aria-checked={enabled}
+                      onClick={(e) => {
+                        e.stopPropagation()
+                        handleToolToggle(capDef.id, !enabled)
+                      }}
+                      className={`
+                        relative h-5 w-9 shrink-0 rounded-full transition-colors
+                        ${enabled
+                          ? isActive ? 'bg-white/30' : 'bg-emerald-500'
                           : isActive ? 'bg-white/20' : 'bg-gray-200'}
                       `}
                     >

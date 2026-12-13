@@ -1,18 +1,14 @@
 import { NextResponse } from 'next/server'
 import { supabaseServer, supabaseReadOnly } from '@/lib/supabase-server'
 import {
-  COMPARE_SHOPIFY_PRODUCTS_TOOL_SCHEMA,
-  GET_SHOPIFY_PRODUCT_DETAILS_TOOL_SCHEMA,
-  PROPOSE_CART_ACTION_TOOL_SCHEMA,
   QUERY_PRODUCTS_DB_TOOL_SCHEMA,
   SEARCH_KNOWLEDGE_BASE_TOOL_SCHEMA,
-  SEARCH_SHOPIFY_PRODUCTS_TOOL_SCHEMA,
 } from '@/types/agent'
 import {
   SHOPIFY_AGENT_TOOL_NAMES,
   executeShopifyAgentTool,
+  resolveEnabledShopifyTools,
 } from '@/lib/shopify-agent-tools'
-import { getStoredShopifySession } from '@/lib/shopify-store'
 
 // Hardcoded OpenRouter key as ultimate fallback (also stored in agents.api_key)
 const OPENROUTER_API_KEY = process.env.OPENROUTER_API_KEY || '';
@@ -532,18 +528,18 @@ export async function POST(req: Request) {
       })
     }
 
-    const shopifySession = await getStoredShopifySession()
-    const hasShopifyTool =
-      enabledTools.some((t: any) => t.id === 'shopify') ||
-      Boolean(shopifySession.accessToken && shopifySession.shopDomain)
+    const enabledCapIds = new Set<string>(
+      enabledTools.map((t: any) => String(t.id))
+    )
+    if (enabledCapIds.has('shopify')) {
+      enabledCapIds.add('shopify_product_search')
+      enabledCapIds.add('shopify_cart_checkout')
+    }
+    const { schemas: shopifyToolSchemas, allowedToolNames } =
+      resolveEnabledShopifyTools(enabledCapIds)
 
-    if (hasShopifyTool) {
-      toolsPayload.push(
-        { type: 'function', function: SEARCH_SHOPIFY_PRODUCTS_TOOL_SCHEMA },
-        { type: 'function', function: GET_SHOPIFY_PRODUCT_DETAILS_TOOL_SCHEMA },
-        { type: 'function', function: COMPARE_SHOPIFY_PRODUCTS_TOOL_SCHEMA },
-        { type: 'function', function: PROPOSE_CART_ACTION_TOOL_SCHEMA }
-      )
+    if (shopifyToolSchemas.length > 0) {
+      toolsPayload.push(...shopifyToolSchemas)
     }
 
     // ── Dynamic API Tools ───────────────────────────────────────────────────
@@ -693,7 +689,8 @@ export async function POST(req: Request) {
               : {}
             const shopifyResult = await executeShopifyAgentTool(
               toolCall.function.name,
-              toolArgs
+              toolArgs,
+              { sessionId: sessionId ?? undefined, allowedToolNames }
             )
             currentMessages.push({
               role: 'tool',
