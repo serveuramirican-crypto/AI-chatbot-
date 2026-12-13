@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server"
 import {
   getShopifyConfig,
   sanitizeShopDomain,
-  shopifyAdminFetch,
+  shopifyGraphQL,
 } from "@/lib/shopify"
 import { setStoredShopifySession } from "@/lib/shopify-store"
 
@@ -24,6 +24,7 @@ export async function POST(req: NextRequest) {
     }
 
     let token = (body.accessToken || "").trim()
+    let grantedScopes: string[] = []
 
     if (!token && body.useClientCredentials) {
       if (!config.clientId || !config.clientSecret) {
@@ -45,6 +46,7 @@ export async function POST(req: NextRequest) {
 
       const tokenJson = (await tokenRes.json().catch(() => ({}))) as {
         access_token?: string
+        scope?: string
         error_description?: string
         error?: string
       }
@@ -62,6 +64,10 @@ export async function POST(req: NextRequest) {
       }
 
       token = tokenJson.access_token
+      grantedScopes = (tokenJson.scope || "")
+        .split(",")
+        .map((s) => s.trim())
+        .filter(Boolean)
     }
 
     if (!token) {
@@ -71,9 +77,27 @@ export async function POST(req: NextRequest) {
       )
     }
 
-    const verify = await shopifyAdminFetch<{
-      shop: { id: number; name: string; domain: string; myshopify_domain: string }
-    }>(shop, token, "/shop.json")
+    const verify = await shopifyGraphQL<{
+      shop: {
+        id: string
+        name: string
+        myshopifyDomain: string
+        primaryDomain: { host: string }
+      }
+    }>(
+      shop,
+      token,
+      `query VerifyShopConnection {
+        shop {
+          id
+          name
+          myshopifyDomain
+          primaryDomain {
+            host
+          }
+        }
+      }`
+    )
 
     if (!verify.ok || !verify.data?.shop) {
       return NextResponse.json(
@@ -82,10 +106,17 @@ export async function POST(req: NextRequest) {
       )
     }
 
-    await setStoredShopifySession(shop, token)
+    await setStoredShopifySession(shop, token, grantedScopes)
     return NextResponse.json({
       connected: true,
-      shop: verify.data.shop,
+      shop: {
+        id: verify.data.shop.id,
+        name: verify.data.shop.name,
+        domain:
+          verify.data.shop.primaryDomain?.host ||
+          verify.data.shop.myshopifyDomain,
+        myshopify_domain: verify.data.shop.myshopifyDomain,
+      },
     })
   } catch (err) {
     return NextResponse.json(

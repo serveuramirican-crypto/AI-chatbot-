@@ -1,6 +1,18 @@
 import { NextResponse } from 'next/server'
 import { supabaseServer, supabaseReadOnly } from '@/lib/supabase-server'
-import { QUERY_PRODUCTS_DB_TOOL_SCHEMA, SEARCH_KNOWLEDGE_BASE_TOOL_SCHEMA } from '@/types/agent'
+import {
+  COMPARE_SHOPIFY_PRODUCTS_TOOL_SCHEMA,
+  GET_SHOPIFY_PRODUCT_DETAILS_TOOL_SCHEMA,
+  PROPOSE_CART_ACTION_TOOL_SCHEMA,
+  QUERY_PRODUCTS_DB_TOOL_SCHEMA,
+  SEARCH_KNOWLEDGE_BASE_TOOL_SCHEMA,
+  SEARCH_SHOPIFY_PRODUCTS_TOOL_SCHEMA,
+} from '@/types/agent'
+import {
+  SHOPIFY_AGENT_TOOL_NAMES,
+  executeShopifyAgentTool,
+} from '@/lib/shopify-agent-tools'
+import { getStoredShopifySession } from '@/lib/shopify-store'
 
 // Hardcoded OpenRouter key as ultimate fallback (also stored in agents.api_key)
 const OPENROUTER_API_KEY = process.env.OPENROUTER_API_KEY || '';
@@ -520,6 +532,20 @@ export async function POST(req: Request) {
       })
     }
 
+    const shopifySession = await getStoredShopifySession()
+    const hasShopifyTool =
+      enabledTools.some((t: any) => t.id === 'shopify') ||
+      Boolean(shopifySession.accessToken && shopifySession.shopDomain)
+
+    if (hasShopifyTool) {
+      toolsPayload.push(
+        { type: 'function', function: SEARCH_SHOPIFY_PRODUCTS_TOOL_SCHEMA },
+        { type: 'function', function: GET_SHOPIFY_PRODUCT_DETAILS_TOOL_SCHEMA },
+        { type: 'function', function: COMPARE_SHOPIFY_PRODUCTS_TOOL_SCHEMA },
+        { type: 'function', function: PROPOSE_CART_ACTION_TOOL_SCHEMA }
+      )
+    }
+
     // ── Dynamic API Tools ───────────────────────────────────────────────────
     const apiTools = enabledTools.filter((t: any) => t.type === 'api')
     for (const apiTool of apiTools) {
@@ -660,6 +686,20 @@ export async function POST(req: Request) {
               name: toolCall.function.name,
               tool_call_id: toolCall.id,
               content: combinedResult
+            })
+          } else if (SHOPIFY_AGENT_TOOL_NAMES.has(toolCall.function.name)) {
+            const toolArgs = toolCall.function.arguments
+              ? JSON.parse(toolCall.function.arguments)
+              : {}
+            const shopifyResult = await executeShopifyAgentTool(
+              toolCall.function.name,
+              toolArgs
+            )
+            currentMessages.push({
+              role: 'tool',
+              name: toolCall.function.name,
+              tool_call_id: toolCall.id,
+              content: shopifyResult,
             })
           } else {
             const mappedApiTool = apiTools.find((t: any) => t.id === toolCall.function.name)

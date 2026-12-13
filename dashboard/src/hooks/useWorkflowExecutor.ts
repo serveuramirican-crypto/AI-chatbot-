@@ -3,10 +3,12 @@ import { supabase } from '@/lib/supabase';
 import { loadWorkflow } from '@/lib/workflowStore';
 import { AgentConfig } from '@/types/agent';
 import {
+  parseCartProposal,
   parseProductDisplay,
   parseQuickReplies,
   stripThinking,
   matchExitCondition,
+  ParsedCartProposal,
   ProductItem,
 } from '@/lib/workflowHelpers';
 import { rowToAgentConfig } from '@/lib/agentStore';
@@ -26,6 +28,7 @@ export interface ChatMessage {
   product?: any;
   suggestedButtons?: string[];
   isCarousel?: boolean;
+  cartProposal?: ParsedCartProposal;
 }
 
 type RunState = "idle" | "running" | "waiting" | "done";
@@ -35,6 +38,24 @@ function makeId() {
 }
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+
+function parseAgentReplyPayload(rawReply: string) {
+  const strippedReply = stripThinking(rawReply);
+  const { text: withoutCart, cartProposal } = parseCartProposal(strippedReply);
+  const { text: introText, closingText: rawClosing, productCards } = parseProductDisplay(withoutCart);
+  const textToProcess = rawClosing ? rawClosing : introText;
+  const afterDetails = textToProcess.replace(/<details_table>[\s\S]*?<\/details_table>/g, "").trim();
+  const { text: finalClosingText, quickReplies } = parseQuickReplies(afterDetails);
+  const finalIntroText = rawClosing ? introText : finalClosingText;
+
+  return {
+    text: finalIntroText,
+    closingText: rawClosing ? finalClosingText : undefined,
+    quickReplies: quickReplies.length > 0 ? quickReplies : undefined,
+    productCards: productCards.length > 0 ? productCards : undefined,
+    cartProposal: cartProposal ?? undefined,
+  };
+}
 
 /**
  * useWorkflowExecutor
@@ -397,20 +418,10 @@ export function useWorkflowExecutor(projectId: string | null) {
               if (data.sessionId && !agentSessionIdRef.current) {
                 agentSessionIdRef.current = data.sessionId;
               }
-              const rawReply = data.content || "(empty response)";
-              const strippedReply = stripThinking(rawReply);
-              const { text: introText, closingText: rawClosing, productCards } = parseProductDisplay(strippedReply);
-              const textToProcess = rawClosing ? rawClosing : introText;
-              const afterDetails = textToProcess.replace(/<details_table>[\s\S]*?<\/details_table>/g, "").trim();
-              const { text: finalClosingText, quickReplies } = parseQuickReplies(afterDetails);
-              const finalIntroText = rawClosing ? introText : finalClosingText;
-
+              const parsed = parseAgentReplyPayload(data.content || "(empty response)");
               lastMsgId = addChat({
                 role: "bot",
-                text: finalIntroText,
-                closingText: rawClosing ? finalClosingText : undefined,
-                quickReplies: quickReplies.length > 0 ? quickReplies : undefined,
-                productCards: productCards.length > 0 ? productCards : undefined,
+                ...parsed,
               });
             } else {
               lastMsgId = addChat({ role: "bot", text: `⚠️ API Error: ${await agentRes.text()}` });
@@ -473,20 +484,10 @@ export function useWorkflowExecutor(projectId: string | null) {
             if (agentRes.ok) {
               const data = await agentRes.json();
               if (data.sessionId && !agentSessionIdRef.current) agentSessionIdRef.current = data.sessionId;
-              const rawReply = data.content || "(empty response)";
-              const strippedReply = stripThinking(rawReply);
-              const { text: introText, closingText: rawClosing, productCards } = parseProductDisplay(strippedReply);
-              const textToProcess = rawClosing ? rawClosing : introText;
-              const afterDetails = textToProcess.replace(/<details_table>[\s\S]*?<\/details_table>/g, "").trim();
-              const { text: finalClosingText, quickReplies } = parseQuickReplies(afterDetails);
-              const finalIntroText = rawClosing ? introText : finalClosingText;
-
+              const parsed = parseAgentReplyPayload(data.content || "(empty response)");
               lastMsgId = addChat({
                 role: "bot",
-                text: finalIntroText,
-                closingText: rawClosing ? finalClosingText : undefined,
-                quickReplies: quickReplies.length > 0 ? quickReplies : undefined,
-                productCards: productCards.length > 0 ? productCards : undefined,
+                ...parsed,
               });
             } else {
               lastMsgId = addChat({ role: "bot", text: `⚠️ API Error: ${await agentRes.text()}` });
@@ -754,20 +755,10 @@ export function useWorkflowExecutor(projectId: string | null) {
 
       if (agentRes.ok) {
         const data: { content: string; sessionId?: string } = await agentRes.json();
-        const rawReply = data.content || "(empty response)";
-        const strippedReply = stripThinking(rawReply);
-        const { text: introText, closingText: rawClosing, productCards } = parseProductDisplay(strippedReply);
-        const textToProcess = rawClosing ? rawClosing : introText;
-        const afterDetails = textToProcess.replace(/<details_table>[\s\S]*?<\/details_table>/g, "").trim();
-        const { text: finalClosingText, quickReplies } = parseQuickReplies(afterDetails);
-        const finalIntroText = rawClosing ? introText : finalClosingText;
-
+        const parsed = parseAgentReplyPayload(data.content || "(empty response)");
         addChat({
           role: "bot",
-          text: finalIntroText,
-          closingText: rawClosing ? finalClosingText : undefined,
-          quickReplies: quickReplies.length > 0 ? quickReplies : undefined,
-          productCards: productCards.length > 0 ? productCards : undefined,
+          ...parsed,
         });
 
         await supabase.from('chat_sessions').update({ last_interaction: new Date().toISOString() }).eq('id', sId);
@@ -860,5 +851,6 @@ export function useWorkflowExecutor(projectId: string | null) {
     handleButtonClick,
     handleQuickReply,
     waitingMsgId: waitingMsgIdRef.current,
+    dbSessionId,
   };
 }

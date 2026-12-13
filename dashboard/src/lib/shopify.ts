@@ -1,8 +1,8 @@
 import crypto from "crypto"
 
-export const SHOPIFY_API_VERSION = "2024-10"
+export const SHOPIFY_API_VERSION = "2026-10"
 export const SHOPIFY_SCOPES =
-  "read_products,read_themes,write_themes,read_script_tags,write_script_tags"
+  "read_products,read_orders,read_themes,write_themes"
 
 export const WIDGET_START_MARKER = "<!-- AI-CHATBOT-WIDGET-START -->"
 export const WIDGET_END_MARKER = "<!-- AI-CHATBOT-WIDGET-END -->"
@@ -60,6 +60,374 @@ export function verifyShopifyHmac(
   const b = Buffer.from(hmac, "utf8")
   if (a.length !== b.length) return false
   return crypto.timingSafeEqual(a, b)
+}
+
+export function verifyShopifyWebhookHmac(
+  rawBody: string | Buffer,
+  hmacHeader: string | null | undefined,
+  clientSecret: string
+): boolean {
+  if (!hmacHeader || !clientSecret) return false
+  const digest = crypto
+    .createHmac("sha256", clientSecret)
+    .update(rawBody)
+    .digest("base64")
+
+  const a = Buffer.from(digest, "utf8")
+  const b = Buffer.from(hmacHeader.trim(), "utf8")
+  if (a.length !== b.length) return false
+  return crypto.timingSafeEqual(a, b)
+}
+
+export type ShopifyErrorCode =
+  | "INVALID_SHOP"
+  | "AUTH_FAILED"
+  | "MISSING_SCOPE"
+  | "RATE_LIMITED"
+  | "GRAPHQL_ERROR"
+  | "NETWORK_ERROR"
+  | "CONFIG_MISSING"
+
+export interface ShopifyGraphQLErrorItem {
+  message: string
+  extensions?: Record<string, unknown>
+}
+
+export interface GraphQLResponse<T> {
+  ok: boolean
+  status: number
+  data: T | null
+  errors?: ShopifyGraphQLErrorItem[]
+  error?: string
+  errorCode?: ShopifyErrorCode
+  retryAttempts?: number
+  queryCost?: number
+}
+
+export interface ShopifyGraphQLOptions {
+  maxRetries?: number
+  baseDelayMs?: number
+  fetchImpl?: typeof fetch
+  sleepImpl?: (ms: number) => Promise<void>
+  operationName?: string
+  logger?: (entry: ShopifyApiLogEntry) => void
+}
+
+export interface ShopifyApiLogEntry {
+  api: "admin_graphql" | "storefront_graphql"
+  apiVersion: string
+  shopDomain: string
+  operationName: string
+  status: number
+  durationMs: number
+  ok: boolean
+  errorCode?: ShopifyErrorCode
+  retryAttempts: number
+  queryCost?: number
+}
+
+const defaultSleep = (ms: number) =>
+  new Promise<void>((resolve) => setTimeout(resolve, ms))
+
+function extractOperationName(query: string, explicit?: string): string {
+  if (explicit) return explicit
+  const m = query.match(/(?:query|mutation)\s+([A-Za-z0-9_]+)/)
+  return m?.[1] || "anonymous"
+}
+
+function defaultLogger(entry: ShopifyApiLogEntry) {
+  if (process.env.NODE_ENV === "test") return
+  console.info("[shopify-api]", JSON.stringify(entry))
+}
+
+function isThrottledGraphQLError(errors?: ShopifyGraphQLErrorItem[]): boolean {
+  if (!errors || errors.length === 0) return false
+  return errors.some(
+    (e) =>
+      e.extensions?.code === "THROTTLED" ||
+      e.message.toLowerCase().includes("throttled")
+  )
+}
+
+function isMissingScopeError(errors?: ShopifyGraphQLErrorItem[]): boolean {
+  if (!errors || errors.length === 0) return false
+  return errors.some(
+    (e) =>
+      e.extensions?.code === "ACCESS_DENIED" ||
+      e.message.toLowerCase().includes("access denied")
+  )
+}
+
+async function executeShopifyGraphQL<T>(
+  api: "admin_graphql" | "storefront_graphql",
+  shopDomain: string,
+  token: string,
+  query: string,
+  variables?: Record<string, unknown>,
+  options?: ShopifyGraphQLOptions
+): Promise<GraphQLResponse<T>> {
+  const cleanShop = sanitizeShopDomain(shopDomain)
+  const opName = extractOperationName(query, options?.operationName)
+  const log = options?.logger || defaultLogger
+  const startedAt = Date.now()
+
+  if (!cleanShop) {
+    const entry: ShopifyApiLogEntry = {
+      api,
+      apiVersion: SHOPIFY_API_VERSION,
+      shopDomain: "(invalid)",
+      operationName: opName,
+      status: 400,
+      durationMs: 0,
+      ok: false,
+      errorCode: "INVALID_SHOP",
+      retryAttempts: 0,
+    }
+    log(entry)
+    return {
+      ok: false,
+      status: 400,
+      data: null,
+      error: "Invalid shop domain",
+      errorCode: "INVALID_SHOP",
+      retryAttempts: 0,
+    }
+  }
+
+  if (!token) {
+    const code: ShopifyErrorCode =
+      api === "storefront_graphql" ? "CONFIG_MISSING" : "AUTH_FAILED"
+    const msg =
+      api === "storefront_graphql"
+        ? "Missing Storefront Access Token"
+        : "Missing Admin API access token"
+    log({
+      api,
+      apiVersion: SHOPIFY_API_VERSION,
+      shopDomain: cleanShop,
+      operationName: opName,
+      status: 401,
+      durationMs: 0,
+      ok: false,
+      errorCode: code,
+      retryAttempts: 0,
+    })
+    return {
+      ok: false,
+      status: 401,
+      data: null,
+      error: msg,
+      errorCode: code,
+      retryAttempts: 0,
+    }
+  }
+
+  const url =
+    api === "admin_graphql"
+      ? `https://${cleanShop}/admin/api/${SHOPIFY_API_VERSION}/graphql.json`
+      : `https://${cleanShop}/api/${SHOPIFY_API_VERSION}/graphql.json`
+
+  const authHeaderName =
+    api === "admin_graphql"
+      ? "X-Shopify-Access-Token"
+      : "X-Shopify-Storefront-Access-Token"
+
+  const fetchFn = options?.fetchImpl || fetch
+  const sleepFn = options?.sleepImpl || defaultSleep
+  const maxRetries = options?.maxRetries ?? 2
+  const baseDelayMs = options?.baseDelayMs ?? 300
+
+  let attempt = 0
+  while (true) {
+    let res: Response
+    try {
+      res = await fetchFn(url, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          [authHeaderName]: token,
+        },
+        body: JSON.stringify({ query, variables }),
+        cache: "no-store",
+      })
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : "Network error"
+      log({
+        api,
+        apiVersion: SHOPIFY_API_VERSION,
+        shopDomain: cleanShop,
+        operationName: opName,
+        status: 0,
+        durationMs: Date.now() - startedAt,
+        ok: false,
+        errorCode: "NETWORK_ERROR",
+        retryAttempts: attempt,
+      })
+      return {
+        ok: false,
+        status: 0,
+        data: null,
+        error: msg,
+        errorCode: "NETWORK_ERROR",
+        retryAttempts: attempt,
+      }
+    }
+
+    const parsed = (await res.json().catch(() => null)) as {
+      data?: T
+      errors?: ShopifyGraphQLErrorItem[]
+      extensions?: { cost?: { actualQueryCost?: number } }
+    } | null
+
+    const queryCost = parsed?.extensions?.cost?.actualQueryCost
+    const isRateLimited =
+      res.status === 429 || isThrottledGraphQLError(parsed?.errors)
+
+    if (isRateLimited && attempt < maxRetries) {
+      const retryAfterSec = Number(res.headers.get("retry-after") || "0")
+      const waitMs =
+        retryAfterSec > 0 ? retryAfterSec * 1000 : baseDelayMs * Math.pow(2, attempt)
+      attempt += 1
+      await sleepFn(waitMs)
+      continue
+    }
+
+    if (isRateLimited) {
+      log({
+        api,
+        apiVersion: SHOPIFY_API_VERSION,
+        shopDomain: cleanShop,
+        operationName: opName,
+        status: res.status || 429,
+        durationMs: Date.now() - startedAt,
+        ok: false,
+        errorCode: "RATE_LIMITED",
+        retryAttempts: attempt,
+        queryCost,
+      })
+      return {
+        ok: false,
+        status: res.status || 429,
+        data: null,
+        errors: parsed?.errors,
+        error:
+          parsed?.errors?.map((e) => e.message).join("; ") ||
+          "Shopify API rate limit exceeded",
+        errorCode: "RATE_LIMITED",
+        retryAttempts: attempt,
+        queryCost,
+      }
+    }
+
+    if (res.status === 401 || res.status === 403) {
+      log({
+        api,
+        apiVersion: SHOPIFY_API_VERSION,
+        shopDomain: cleanShop,
+        operationName: opName,
+        status: res.status,
+        durationMs: Date.now() - startedAt,
+        ok: false,
+        errorCode: "AUTH_FAILED",
+        retryAttempts: attempt,
+      })
+      return {
+        ok: false,
+        status: res.status,
+        data: null,
+        errors: parsed?.errors,
+        error:
+          parsed?.errors?.map((e) => e.message).join("; ") ||
+          `Shopify authentication failed (${res.status})`,
+        errorCode: "AUTH_FAILED",
+        retryAttempts: attempt,
+      }
+    }
+
+    if (!res.ok || (parsed?.errors && parsed.errors.length > 0)) {
+      const code: ShopifyErrorCode = isMissingScopeError(parsed?.errors)
+        ? "MISSING_SCOPE"
+        : "GRAPHQL_ERROR"
+      log({
+        api,
+        apiVersion: SHOPIFY_API_VERSION,
+        shopDomain: cleanShop,
+        operationName: opName,
+        status: res.status,
+        durationMs: Date.now() - startedAt,
+        ok: false,
+        errorCode: code,
+        retryAttempts: attempt,
+        queryCost,
+      })
+      return {
+        ok: false,
+        status: res.status,
+        data: parsed?.data ?? null,
+        errors: parsed?.errors,
+        error:
+          parsed?.errors?.map((e) => e.message).join("; ") ||
+          `Shopify GraphQL HTTP ${res.status}`,
+        errorCode: code,
+        retryAttempts: attempt,
+        queryCost,
+      }
+    }
+
+    log({
+      api,
+      apiVersion: SHOPIFY_API_VERSION,
+      shopDomain: cleanShop,
+      operationName: opName,
+      status: res.status,
+      durationMs: Date.now() - startedAt,
+      ok: true,
+      retryAttempts: attempt,
+      queryCost,
+    })
+
+    return {
+      ok: true,
+      status: res.status,
+      data: parsed?.data ?? null,
+      retryAttempts: attempt,
+      queryCost,
+    }
+  }
+}
+
+export async function shopifyGraphQL<T = Record<string, unknown>>(
+  shopDomain: string,
+  accessToken: string,
+  query: string,
+  variables?: Record<string, unknown>,
+  options?: ShopifyGraphQLOptions
+): Promise<GraphQLResponse<T>> {
+  return executeShopifyGraphQL<T>(
+    "admin_graphql",
+    shopDomain,
+    accessToken,
+    query,
+    variables,
+    options
+  )
+}
+
+export async function shopifyStorefrontGraphQL<T = Record<string, unknown>>(
+  shopDomain: string,
+  storefrontAccessToken: string,
+  query: string,
+  variables?: Record<string, unknown>,
+  options?: ShopifyGraphQLOptions
+): Promise<GraphQLResponse<T>> {
+  return executeShopifyGraphQL<T>(
+    "storefront_graphql",
+    shopDomain,
+    storefrontAccessToken,
+    query,
+    variables,
+    options
+  )
 }
 
 export async function shopifyAdminFetch<T = unknown>(

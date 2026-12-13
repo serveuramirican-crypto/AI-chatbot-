@@ -202,3 +202,50 @@ export function parseDetailsTable(raw: string): {
     return { text: raw, detailsTable: null };
   }
 }
+
+export interface ParsedCartProposal {
+  action: "cart:add" | "cart:update" | "cart:remove" | "cart:clear" | "checkout:redirect";
+  variantId?: string;
+  lineKey?: string;
+  quantity?: number;
+  productTitle: string;
+  variantTitle?: string;
+  price?: string;
+  currencyCode?: string;
+  imageUrl?: string;
+  requiresConfirmation: true;
+}
+
+export function parseCartProposal(raw: string): {
+  text: string;
+  cartProposal: ParsedCartProposal | null;
+} {
+  try {
+    const match = raw.match(/<cart_proposal>\s*(\{[\s\S]*?\})\s*<\/cart_proposal>/);
+    if (!match) return { text: raw, cartProposal: null };
+    const parsed = JSON.parse(match[1]);
+    if (!parsed || typeof parsed !== "object" || typeof parsed.action !== "string") {
+      return { text: raw, cartProposal: null };
+    }
+    const text = raw
+      .replace(/\s*<cart_proposal>\s*\{[\s\S]*?\}\s*<\/cart_proposal>/, "")
+      .trim();
+    return {
+      text,
+      cartProposal: {
+        action: parsed.action,
+        variantId: parsed.variantId ? String(parsed.variantId) : undefined,
+        lineKey: parsed.lineKey ? String(parsed.lineKey) : undefined,
+        quantity: typeof parsed.quantity === "number" ? parsed.quantity : undefined,
+        productTitle: String(parsed.productTitle || "Product"),
+        variantTitle: parsed.variantTitle ? String(parsed.variantTitle) : undefined,
+        price: parsed.price ? String(parsed.price) : undefined,
+        currencyCode: parsed.currencyCode ? String(parsed.currencyCode) : undefined,
+        imageUrl: parsed.imageUrl ? String(parsed.imageUrl) : undefined,
+        requiresConfirmation: true,
+      },
+    };
+  } catch {
+    return { text: raw, cartProposal: null };
+  }
+}

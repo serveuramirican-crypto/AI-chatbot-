@@ -99,6 +99,75 @@ export const SEARCH_KNOWLEDGE_BASE_TOOL_SCHEMA = {
   },
 } as const
 
+export const SEARCH_SHOPIFY_PRODUCTS_TOOL_SCHEMA = {
+  name: 'search_shopify_products',
+  description:
+    'Searches the live Shopify store catalog via GraphQL Admin API (2026-10) for products, variants, prices, and availability.',
+  parameters: {
+    type: 'object',
+    properties: {
+      query: { type: 'string', description: 'Search query (keywords, title, product type)' },
+      price_max: { type: 'number', description: 'Optional maximum price filter' },
+      available_only: { type: 'boolean', description: 'Only return products with at least one available variant' },
+      limit: { type: 'number', description: 'Max number of products (1-15)' },
+    },
+    required: ['query'],
+  },
+} as const
+
+export const GET_SHOPIFY_PRODUCT_DETAILS_TOOL_SCHEMA = {
+  name: 'get_shopify_product_details',
+  description:
+    'Fetches full details and all variants (sizes, colors, variantId, price, availability) for a single Shopify product by handle or ID.',
+  parameters: {
+    type: 'object',
+    properties: {
+      handle: { type: 'string', description: 'Shopify product handle (slug)' },
+      product_id: { type: 'string', description: 'Shopify product GID or numeric ID' },
+    },
+  },
+} as const
+
+export const COMPARE_SHOPIFY_PRODUCTS_TOOL_SCHEMA = {
+  name: 'compare_shopify_products',
+  description:
+    'Compares 2 to 4 Shopify products side by side on price, variants, and availability.',
+  parameters: {
+    type: 'object',
+    properties: {
+      identifiers: {
+        type: 'array',
+        items: { type: 'string' },
+        description: 'Array of 2-4 product handles or IDs to compare',
+      },
+    },
+    required: ['identifiers'],
+  },
+} as const
+
+export const PROPOSE_CART_ACTION_TOOL_SCHEMA = {
+  name: 'propose_cart_action',
+  description:
+    'Proposes a Shopify cart action (add, update, remove, clear, or checkout redirect) that requires explicit customer confirmation in the chat widget. Never mutates the cart directly.',
+  parameters: {
+    type: 'object',
+    properties: {
+      action: {
+        type: 'string',
+        enum: ['cart:add', 'cart:update', 'cart:remove', 'cart:clear', 'checkout:redirect'],
+      },
+      variant_id: { type: 'string', description: 'Numeric Shopify ProductVariant ID (required for cart:add)' },
+      quantity: { type: 'number', description: 'Integer quantity (1-99 for cart:add, 0-99 for cart:update)' },
+      product_title: { type: 'string', description: 'Product title shown on confirmation card' },
+      variant_title: { type: 'string', description: 'Optional variant title (e.g. Black / M)' },
+      price: { type: 'string', description: 'Verified price from Shopify' },
+      currency_code: { type: 'string', description: 'Currency code (e.g. MAD, USD)' },
+      image_url: { type: 'string', description: 'Optional product image URL' },
+    },
+    required: ['action', 'product_title'],
+  },
+} as const
+
 export type IntegrationToolId =
   | 'api'
   | 'function'

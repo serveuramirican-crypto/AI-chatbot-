@@ -62,13 +62,21 @@ export async function GET(req: NextRequest) {
     )
   }
 
-  const tokenData = (await tokenRes.json()) as { access_token?: string }
+  const tokenData = (await tokenRes.json()) as {
+    access_token?: string
+    scope?: string
+  }
   if (!tokenData.access_token) {
     return NextResponse.redirect(
       `${origin}${returnTo}?shopify=error&reason=no_access_token`
     )
   }
 
-  await setStoredShopifySession(shop, tokenData.access_token)
+  const scopes = (tokenData.scope || "")
+    .split(",")
+    .map((s) => s.trim())
+    .filter(Boolean)
+
+  await setStoredShopifySession(shop, tokenData.access_token, scopes)
   return NextResponse.redirect(`${origin}${returnTo}?shopify=connected`)
 }

@@ -1,8 +1,10 @@
 import { NextResponse } from "next/server"
 import {
+  SHOPIFY_API_VERSION,
   getShopifyConfig,
   hasWidgetInThemeLiquid,
   shopifyAdminFetch,
+  shopifyGraphQL,
 } from "@/lib/shopify"
 import {
   clearStoredShopifySession,
@@ -29,19 +31,40 @@ export async function GET() {
     return NextResponse.json(base)
   }
 
-  const shopRes = await shopifyAdminFetch<{
-    shop: { name: string; domain: string; myshopify_domain: string }
-  }>(base.shopDomain, session.accessToken, "/shop.json")
+  const shopRes = await shopifyGraphQL<{
+    shop: {
+      name: string
+      myshopifyDomain: string
+      primaryDomain: { host: string }
+    }
+  }>(
+    base.shopDomain,
+    session.accessToken,
+    `query GetShopStatus {
+      shop {
+        name
+        myshopifyDomain
+        primaryDomain {
+          host
+        }
+      }
+    }`
+  )
 
   if (!shopRes.ok || !shopRes.data?.shop) {
     return NextResponse.json({
       ...base,
+      apiVersion: SHOPIFY_API_VERSION,
       error: shopRes.error || "Stored token is invalid or expired.",
     })
   }
 
   base.connected = true
-  base.shopInfo = shopRes.data.shop
+  base.shopInfo = {
+    name: shopRes.data.shop.name,
+    domain: shopRes.data.shop.primaryDomain?.host || shopRes.data.shop.myshopifyDomain,
+    myshopify_domain: shopRes.data.shop.myshopifyDomain,
+  }
 
   if (config.themeId) {
     const themeRes = await shopifyAdminFetch<{

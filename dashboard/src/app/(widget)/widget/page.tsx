@@ -160,8 +160,14 @@ function WidgetContent() {
   const [inputValue, setInputValue] = useState("")
   const [widgetTab, setWidgetTab] = useState<"accueil" | "messages" | "aide">("messages")
   const [messagesView, setMessagesView] = useState<"list" | "chat">("chat")
+  const [cartProposalStates, setCartProposalStates] = useState<
+    Record<string, { status: "pending" | "busy" | "confirmed" | "cancelled" | "error"; error?: string }>
+  >({})
 
   const chatEndRef = useRef<HTMLDivElement>(null)
+  const pendingCartRequestsRef = useRef<
+    Map<string, { resolve: (res: any) => void; reject: (err: Error) => void }>
+  >(new Map())
 
   const {
     messages,
@@ -171,7 +177,19 @@ function WidgetContent() {
     handleSend: executorHandleSend,
     handleButtonClick,
     handleQuickReply,
+    dbSessionId,
   } = useWorkflowExecutor(projectId)
+
+  const getParentOrigin = () => {
+    if (typeof document !== "undefined" && document.referrer) {
+      try {
+        return new URL(document.referrer).origin
+      } catch {
+        // ignore invalid referrer
+      }
+    }
+    return typeof window !== "undefined" ? window.location.origin : ""
+  }
 
   // Auto-scroll to bottom on new messages
   useEffect(() => {
@@ -198,9 +216,78 @@ function WidgetContent() {
   // Notify parent widget-loader.js to resize the iframe container
   useEffect(() => {
     if (typeof window !== 'undefined' && window.parent !== window) {
-      window.parent.postMessage({ type: 'ai-chatbot-resize', open }, '*')
+      const targetOrigin = getParentOrigin()
+      if (targetOrigin) {
+        window.parent.postMessage({ type: 'ai-chatbot-resize', open }, targetOrigin)
+      }
     }
   }, [open])
+
+  // Strict listener for verified Shopify Ajax Cart results from parent widget-loader.js
+  useEffect(() => {
+    const parentOrigin = getParentOrigin()
+    const onMessage = (event: MessageEvent) => {
+      if (!parentOrigin || event.origin !== parentOrigin) return
+      if (event.source !== window.parent) return
+      if (!event.data || event.data.type !== 'ai-chatbot-cart-result') return
+
+      const pending = pendingCartRequestsRef.current.get(event.data.requestId)
+      if (!pending) return
+      pendingCartRequestsRef.current.delete(event.data.requestId)
+      if (event.data.ok) {
+        pending.resolve(event.data)
+      } else {
+        pending.reject(new Error(event.data.error || 'Cart operation failed'))
+      }
+    }
+    window.addEventListener('message', onMessage)
+    return () => window.removeEventListener('message', onMessage)
+  }, [])
+
+  const sendCartBridgeRequest = (
+    action: "cart:get" | "cart:add" | "cart:update" | "cart:remove" | "cart:clear" | "checkout:redirect",
+    payload: { variantId?: string; lineKey?: string; quantity?: number } = {}
+  ) => {
+    return new Promise<any>((resolve, reject) => {
+      if (typeof window === 'undefined' || window.parent === window) {
+        reject(new Error('Cart bridge is only available inside the Shopify storefront widget.'))
+        return
+      }
+      const targetOrigin = getParentOrigin()
+      if (!targetOrigin) {
+        reject(new Error('Could not verify parent storefront origin.'))
+        return
+      }
+      const requestId = crypto.randomUUID()
+      pendingCartRequestsRef.current.set(requestId, { resolve, reject })
+
+      window.parent.postMessage(
+        {
+          type: 'ai-chatbot-cart-request',
+          requestId,
+          timestamp: Date.now(),
+          action,
+          variantId: payload.variantId,
+          lineKey: payload.lineKey,
+          quantity: payload.quantity,
+          attributes: dbSessionId
+            ? {
+                _ai_chatbot_session_id: dbSessionId,
+                _ai_chatbot_project_id: projectId || 'default',
+              }
+            : undefined,
+        },
+        targetOrigin
+      )
+
+      setTimeout(() => {
+        if (pendingCartRequestsRef.current.has(requestId)) {
+          pendingCartRequestsRef.current.delete(requestId)
+          reject(new Error('Timed out waiting for Shopify cart confirmation.'))
+        }
+      }, 15000)
+    })
+  }
 
   const handleSend = async (overrideText?: string) => {
     const textToSend = typeof overrideText === 'string' ? overrideText : inputValue;
@@ -421,6 +508,105 @@ function WidgetContent() {
                             <ProductCarousel products={msg.productCards} />
                             {!msg.isCarousel && (
                               <ProductDetailsTable products={msg.productCards} closingText={msg.closingText} />
+                            )}
+                          </div>
+                        )}
+
+                        {/* Confirmed Shopify Cart Action Card */}
+                        {msg.role === "bot" && msg.cartProposal && (
+                          <div className="w-full max-w-[88%] rounded-xl border border-gray-200 bg-white p-3.5 shadow-sm mt-1 space-y-2.5">
+                            <div className="flex items-start justify-between gap-2">
+                              <div>
+                                <div className="text-xs font-semibold text-gray-900">
+                                  {msg.cartProposal.productTitle}
+                                </div>
+                                {(msg.cartProposal.variantTitle || msg.cartProposal.quantity) && (
+                                  <div className="text-[11px] text-gray-500 mt-0.5">
+                                    {msg.cartProposal.variantTitle ? `${msg.cartProposal.variantTitle} • ` : ""}
+                                    Qty: {msg.cartProposal.quantity ?? 1}
+                                  </div>
+                                )}
+                              </div>
+                              {msg.cartProposal.price && (
+                                <span className="text-xs font-bold text-gray-900 shrink-0">
+                                  {msg.cartProposal.price} {msg.cartProposal.currencyCode || ""}
+                                </span>
+                              )}
+                            </div>
+
+                            {cartProposalStates[msg.id]?.status === "confirmed" ? (
+                              <div className="space-y-2">
+                                <div className="rounded-lg bg-emerald-50 border border-emerald-200 px-3 py-2 text-xs font-medium text-emerald-700">
+                                  ✓ Verified in your Shopify cart
+                                </div>
+                                <button
+                                  onClick={() => sendCartBridgeRequest("checkout:redirect")}
+                                  className="w-full rounded-lg bg-gray-900 py-2 text-xs font-semibold text-white hover:bg-gray-800 transition"
+                                >
+                                  Proceed to Checkout →
+                                </button>
+                              </div>
+                            ) : cartProposalStates[msg.id]?.status === "cancelled" ? (
+                              <div className="text-xs text-gray-400">Cancelled</div>
+                            ) : (
+                              <div className="space-y-2">
+                                {cartProposalStates[msg.id]?.error && (
+                                  <div className="text-[11px] text-red-600">
+                                    {cartProposalStates[msg.id]?.error}
+                                  </div>
+                                )}
+                                <div className="flex gap-2">
+                                  <button
+                                    disabled={cartProposalStates[msg.id]?.status === "busy"}
+                                    onClick={async () => {
+                                      const proposal = msg.cartProposal!
+                                      setCartProposalStates((prev) => ({
+                                        ...prev,
+                                        [msg.id]: { status: "busy" },
+                                      }))
+                                      try {
+                                        await sendCartBridgeRequest(proposal.action, {
+                                          variantId: proposal.variantId,
+                                          lineKey: proposal.lineKey,
+                                          quantity: proposal.quantity,
+                                        })
+                                        setCartProposalStates((prev) => ({
+                                          ...prev,
+                                          [msg.id]: { status: "confirmed" },
+                                        }))
+                                      } catch (err) {
+                                        setCartProposalStates((prev) => ({
+                                          ...prev,
+                                          [msg.id]: {
+                                            status: "error",
+                                            error:
+                                              err instanceof Error
+                                                ? err.message
+                                                : "Cart update failed",
+                                          },
+                                        }))
+                                      }
+                                    }}
+                                    className="flex-1 rounded-lg bg-gray-900 py-2 text-xs font-semibold text-white hover:bg-gray-800 disabled:opacity-50 transition"
+                                  >
+                                    {cartProposalStates[msg.id]?.status === "busy"
+                                      ? "Updating..."
+                                      : "Confirm"}
+                                  </button>
+                                  <button
+                                    disabled={cartProposalStates[msg.id]?.status === "busy"}
+                                    onClick={() =>
+                                      setCartProposalStates((prev) => ({
+                                        ...prev,
+                                        [msg.id]: { status: "cancelled" },
+                                      }))
+                                    }
+                                    className="rounded-lg border border-gray-200 px-3 py-2 text-xs font-medium text-gray-600 hover:bg-gray-50 transition"
+                                  >
+                                    Cancel
+                                  </button>
+                                </div>
+                              </div>
                             )}
                           </div>
                         )}
