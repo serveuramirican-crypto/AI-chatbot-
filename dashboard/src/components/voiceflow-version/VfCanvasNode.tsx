@@ -186,8 +186,10 @@ export default function VfCanvasNode({
           e.stopPropagation()
           onSelectNode(node.id)
         }}
-        className={`absolute flex items-center justify-between rounded-full bg-[#1B6B46] px-4 text-white shadow-md cursor-grab active:cursor-grabbing select-none transition-shadow ${
-          isSelected ? "ring-2 ring-blue-500 ring-offset-2 ring-offset-[#F4F4F5]" : "hover:shadow-lg"
+        className={`absolute flex items-center justify-between rounded-full bg-[#1B6B46] px-4 text-white shadow-md select-none transition-shadow ${
+          isSelected
+            ? "cursor-default ring-2 ring-blue-500 ring-offset-2 ring-offset-[#F4F4F5]"
+            : "cursor-grab active:cursor-grabbing hover:shadow-lg"
         }`}
       >
         <div className="flex items-center gap-2 text-xs font-semibold">
@@ -230,12 +232,14 @@ export default function VfCanvasNode({
         e.stopPropagation()
         onSelectNode(node.id, null)
       }}
-      className={`absolute rounded-xl bg-white border shadow-sm select-none cursor-grab active:cursor-grabbing transition-shadow ${
+      className={`absolute rounded-xl bg-white border shadow-sm select-none transition-shadow ${
         isSelected && !selectedSubStep
-          ? "border-blue-500 ring-2 ring-blue-500/20 shadow-md"
+          ? "cursor-default border-blue-500 ring-2 ring-blue-500/20 shadow-md"
+          : isSelected
+          ? "cursor-default border-blue-400 shadow-md"
           : isMergeTarget
-          ? "border-blue-400 ring-2 ring-blue-400/20 shadow-md"
-          : "border-zinc-200 hover:border-zinc-300 hover:shadow-md"
+          ? "cursor-grab border-blue-400 ring-2 ring-blue-400/20 shadow-md"
+          : "cursor-grab active:cursor-grabbing border-zinc-200 hover:border-zinc-300 hover:shadow-md"
       }`}
     >
       {/* Left input port */}

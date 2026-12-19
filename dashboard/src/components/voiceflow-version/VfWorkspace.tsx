@@ -45,6 +45,7 @@ import VfCanvasEdges from "./VfCanvasEdges"
 import VfConfigPanel from "./VfConfigPanel"
 import VfRunDrawer from "./VfRunDrawer"
 import VfPublishModal from "./VfPublishModal"
+import VfConnectorMenu from "./VfConnectorMenu"
 import { supabase } from "@/lib/supabase"
 
 const DEFAULT_LABELS: Record<VfNodeType, string> = {
@@ -187,6 +188,14 @@ export default function VfWorkspace() {
     origPanY: number
   } | null>(null)
   const [connecting, setConnecting] = useState<{
+    sourceNodeId: string
+    sourcePortId: string
+    x1: number
+    y1: number
+    x2: number
+    y2: number
+  } | null>(null)
+  const [connectorMenu, setConnectorMenu] = useState<{
     sourceNodeId: string
     sourcePortId: string
     x1: number
@@ -470,6 +479,8 @@ export default function VfWorkspace() {
   const handleMouseDownNode = (e: React.MouseEvent, nodeId: string) => {
     if (e.button !== 0 || toolMode === "pan") return
     e.stopPropagation()
+    // Keep the currently selected node fixed in place while its settings panel is open
+    if (selectedNodeId === nodeId) return
     const node = activeWorkflow?.nodes.find((n) => n.id === nodeId)
     if (!node) return
     dragNodeRef.current = {
@@ -484,7 +495,9 @@ export default function VfWorkspace() {
   const handleMouseDownCanvas = (e: React.MouseEvent) => {
     if (e.button === 0 || e.button === 1) {
       setSelectedNodeId(null)
+      setSelectedSubStep(null)
       setSelectedEdgeId(null)
+      setConnectorMenu(null)
       panDragRef.current = {
         startMouseX: e.clientX,
         startMouseY: e.clientY,
@@ -617,7 +630,13 @@ export default function VfWorkspace() {
       setMergeTargetNodeId(null)
       dragNodeRef.current = null
       panDragRef.current = null
-      if (connecting) setConnecting(null)
+      if (connecting) {
+        const dist = Math.hypot(connecting.x2 - connecting.x1, connecting.y2 - connecting.y1)
+        if (dist > 24) {
+          setConnectorMenu({ ...connecting })
+        }
+        setConnecting(null)
+      }
     }
 
     window.addEventListener("mousemove", onMove)
@@ -862,8 +881,68 @@ export default function VfWorkspace() {
                   )
                   setSelectedEdgeId(null)
                 }}
-                draftLine={connecting}
+                draftLine={connecting ?? connectorMenu}
               />
+
+              {connectorMenu && activeWorkflow && (
+                <VfConnectorMenu
+                  position={{ x: connectorMenu.x2 + 6, y: connectorMenu.y2 - 12 }}
+                  existingNodes={activeWorkflow.nodes}
+                  sourceNodeId={connectorMenu.sourceNodeId}
+                  onSelectNewNode={(nodeType) => {
+                    const newNode = createNewNode(nodeType, {
+                      x: connectorMenu.x2 + 12,
+                      y: connectorMenu.y2 - 20,
+                    })
+                    const newEdge: VfEdge = {
+                      id: `e_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 5)}`,
+                      source: connectorMenu.sourceNodeId,
+                      sourcePortId: connectorMenu.sourcePortId,
+                      target: newNode.id,
+                    }
+                    setActiveWorkflow((prev) => {
+                      if (!prev) return prev
+                      const filteredEdges = prev.edges.filter(
+                        (ed) =>
+                          !(
+                            ed.source === newEdge.source &&
+                            ed.sourcePortId === newEdge.sourcePortId
+                          )
+                      )
+                      return {
+                        ...prev,
+                        nodes: [...prev.nodes, newNode],
+                        edges: [...filteredEdges, newEdge],
+                      }
+                    })
+                    setSelectedNodeId(newNode.id)
+                    setSelectedSubStep(null)
+                    setIsRunOpen(false)
+                    setConnectorMenu(null)
+                  }}
+                  onSelectExistingNode={(targetId) => {
+                    const newEdge: VfEdge = {
+                      id: `e_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 5)}`,
+                      source: connectorMenu.sourceNodeId,
+                      sourcePortId: connectorMenu.sourcePortId,
+                      target: targetId,
+                    }
+                    setActiveWorkflow((prev) => {
+                      if (!prev) return prev
+                      const filteredEdges = prev.edges.filter(
+                        (ed) =>
+                          !(
+                            ed.source === newEdge.source &&
+                            ed.sourcePortId === newEdge.sourcePortId
+                          )
+                      )
+                      return { ...prev, edges: [...filteredEdges, newEdge] }
+                    })
+                    setConnectorMenu(null)
+                  }}
+                  onClose={() => setConnectorMenu(null)}
+                />
+              )}
 
               {/* Sticky notes */}
               {(activeWorkflow?.notes ?? []).map((note) => (
