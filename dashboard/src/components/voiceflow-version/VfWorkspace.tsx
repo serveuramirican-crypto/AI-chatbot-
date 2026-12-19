@@ -554,6 +554,15 @@ export default function VfWorkspace() {
 
   useEffect(() => {
     const onMove = (e: MouseEvent) => {
+      // Never move nodes or pan if the primary mouse button is not actively held down
+      if ((e.buttons & 1) === 0) {
+        if (dragNodeRef.current || panDragRef.current) {
+          dragNodeRef.current = null
+          panDragRef.current = null
+          setMergeTargetNodeId(null)
+        }
+        return
+      }
       if (dragNodeRef.current) {
         const drag = dragNodeRef.current
         const screenDist = Math.hypot(
@@ -654,9 +663,11 @@ export default function VfWorkspace() {
 
     window.addEventListener("mousemove", onMove)
     window.addEventListener("mouseup", onUp)
+    window.addEventListener("blur", onUp)
     return () => {
       window.removeEventListener("mousemove", onMove)
       window.removeEventListener("mouseup", onUp)
+      window.removeEventListener("blur", onUp)
     }
   }, [zoom, connecting, toCanvasCoords])
 
