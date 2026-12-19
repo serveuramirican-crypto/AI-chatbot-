@@ -1,10 +1,14 @@
 import { supabase } from "@/lib/supabase"
-import type {
-  VfModelProvider,
-  VfPlaybook,
-  VfSystemToolConfig,
-  VfSystemToolKey,
+import type { ShopifyCapabilityId } from "@/lib/shopify-agent-tools"
+import {
+  VF_SHOPIFY_CAPABILITY_IDS,
+  type VfModelProvider,
+  type VfPlaybook,
+  type VfSystemToolConfig,
+  type VfSystemToolKey,
 } from "@/types/voiceflow"
+
+export const DEFAULT_SHOPIFY_CAPABILITIES: ShopifyCapabilityId[] = [...VF_SHOPIFY_CAPABILITY_IDS]
 
 export const VF_PB_PREFIX = "vfpb_"
 const LS_PB_LIST_KEY = "vf_version_playbooks_list"
@@ -88,6 +92,7 @@ export function createBlankPlaybook(name = "Untitled playbook"): VfPlaybook {
     customModel: "",
     apiKey: "",
     tools: [],
+    shopifyCapabilities: [...DEFAULT_SHOPIFY_CAPABILITIES],
     systemTools: { ...DEFAULT_SYSTEM_TOOLS },
     systemToolConfigs: { ...DEFAULT_SYSTEM_TOOL_CONFIGS },
     exitConditions: [],
@@ -129,6 +134,9 @@ function rowToPlaybook(row: any): VfPlaybook {
     customModel: row.custom_model_id || "",
     apiKey: row.api_key || "",
     tools: Array.isArray(row.tools) ? row.tools : [],
+    shopifyCapabilities: Array.isArray(meta.shopifyCapabilities)
+      ? meta.shopifyCapabilities
+      : [...DEFAULT_SHOPIFY_CAPABILITIES],
     systemTools: { ...DEFAULT_SYSTEM_TOOLS, ...(meta.systemTools ?? {}) },
     systemToolConfigs: { ...DEFAULT_SYSTEM_TOOL_CONFIGS, ...(meta.systemToolConfigs ?? {}) },
     exitConditions: Array.isArray(row.exit_conditions) ? row.exit_conditions : [],
@@ -148,6 +156,7 @@ function playbookToRow(pb: VfPlaybook) {
     knowledge_base: {
       trigger: pb.trigger || "",
       provider: pb.provider,
+      shopifyCapabilities: pb.shopifyCapabilities ?? DEFAULT_SHOPIFY_CAPABILITIES,
       systemTools: pb.systemTools,
       systemToolConfigs: pb.systemToolConfigs ?? DEFAULT_SYSTEM_TOOL_CONFIGS,
     },

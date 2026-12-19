@@ -23,11 +23,14 @@ import type {
   VfPlaybookExitCondition,
   VfSystemToolKey,
 } from "@/types/voiceflow"
+import type { ShopifyCapabilityId } from "@/lib/shopify-agent-tools"
 import {
+  DEFAULT_SHOPIFY_CAPABILITIES,
   DEFAULT_SYSTEM_TOOL_CONFIGS,
   PROVIDER_MODELS,
   saveVfPlaybook,
 } from "@/lib/voiceflow/vfPlaybookStore"
+import { parseCartProposal } from "@/lib/workflowHelpers"
 
 const TOOL_CHIPS = [
   "API",
@@ -54,7 +57,102 @@ const SYSTEM_TOOL_LABELS: { key: VfSystemToolKey; label: string }[] = [
   { key: "end", label: "End" },
 ]
 
-const QUICKSTARTS: { label: string; trigger: string; instructions: string }[] = [
+const SHOPIFY_CAPABILITY_LABELS: {
+  id: ShopifyCapabilityId
+  label: string
+  templateTrigger: string
+  templateInstructions: string
+}[] = [
+  {
+    id: "shopify_product_search",
+    label: "Shopify Product Search & Compare",
+    templateTrigger:
+      "User wants to search for products, view product details, or compare two or more items",
+    templateInstructions:
+      "You are a Shopify Product Search & Comparison specialist.\n1. Use `search_shopify_products` to find matching items by keyword, category, color, or max price.\n2. Use `get_shopify_product_details` when the user asks about a specific product.\n3. Use `compare_shopify_products` when comparing 2–4 products (prices, variants, features).\nAlways present real store data only and never invent prices or variants.",
+  },
+  {
+    id: "shopify_inventory",
+    label: "Shopify Live Inventory",
+    templateTrigger:
+      "User asks if a product or variant (size/color) is currently in stock or available",
+    templateInstructions:
+      "You are a Shopify Live Inventory specialist.\n1. Identify the product/variant the user is asking about (use `search_shopify_products` or `get_shopify_product_details` first if you need the `variant_id`).\n2. Call `check_shopify_inventory` with the exact `variant_id` to verify live stock count and availability.\n3. Report exact stock availability clearly and suggest available alternatives if out of stock.",
+  },
+  {
+    id: "shopify_cart_checkout",
+    label: "Shopify Cart & Checkout",
+    templateTrigger:
+      "User wants to add, update, remove items in their cart, or proceed to checkout",
+    templateInstructions:
+      "You are a Shopify Cart & Checkout assistant.\n1. Confirm the exact product, variant (size/color), and quantity the user wants.\n2. Call `propose_cart_action` with `cart:add`, `cart:update`, `cart:remove`, `cart:clear`, or `checkout:redirect`.\n3. Include the returned `<cart_proposal>...</cart_proposal>` tag verbatim in your response so the user can confirm and proceed to checkout.",
+  },
+  {
+    id: "shopify_order_tracking",
+    label: "Shopify Order Tracking",
+    templateTrigger:
+      "User asks about their order status, shipping progress, or tracking number",
+    templateInstructions:
+      "You are a Shopify Order Tracking specialist.\n1. Ask for the customer's order number (e.g. #1001) and email address if not already provided.\n2. Call `lookup_verified_order` to retrieve verified order status, fulfillment, and tracking details.\n3. Summarize the status clearly and politely without exposing sensitive details.",
+  },
+  {
+    id: "shopify_return_requests",
+    label: "Shopify Return Requests",
+    templateTrigger:
+      "User wants to return a product, exchange an item, or request a refund for an order",
+    templateInstructions:
+      "You are a Shopify Return Requests specialist.\n1. Ask for the order number, item(s) to return, and reason for the return.\n2. Verify the order if needed and call `create_return_request` to log the return in the system.\n3. Confirm the return request reference and explain the next steps clearly.",
+  },
+  {
+    id: "shopify_support_tickets",
+    label: "Shopify Support Tickets",
+    templateTrigger:
+      "User reports an issue or inquiry that needs a formal support ticket for follow-up",
+    templateInstructions:
+      "You are a Shopify Support Ticket specialist.\n1. Gather the customer's name/email, order number (if applicable), and a clear summary of their issue.\n2. Call `create_support_ticket` to log the ticket.\n3. Share the confirmation with the customer and let them know when to expect a reply.",
+  },
+  {
+    id: "shopify_human_handoff",
+    label: "Human Support Escalation",
+    templateTrigger:
+      "User explicitly asks to speak to a human agent or has a complex issue requiring human review",
+    templateInstructions:
+      "You are a Human Support Escalation assistant.\n1. Briefly summarize the user's request and collect any missing contact details.\n2. Call `escalate_to_human` with a clear reason and summary.\n3. Inform the customer politely that a live support specialist will take over shortly.",
+  },
+]
+
+const QUICKSTARTS: {
+  label: string
+  trigger: string
+  instructions: string
+  enableShopify?: ShopifyCapabilityId[]
+}[] = [
+  {
+    label: "Shopify Shopping & Cart",
+    trigger:
+      "User wants to search products, compare items, check stock/prices, add to cart, or go to checkout",
+    instructions:
+      "You are a helpful Shopify shopping assistant.\n1. Use `search_shopify_products` and `compare_shopify_products` to find and compare real store products.\n2. Use `check_shopify_inventory` to confirm live stock and pricing.\n3. When the user wants to buy or add an item, use `propose_cart_action` (`cart:add` or `checkout:redirect`) so they can confirm and proceed to checkout.",
+    enableShopify: [
+      "shopify_product_search",
+      "shopify_inventory",
+      "shopify_cart_checkout",
+    ],
+  },
+  {
+    label: "Shopify Orders & Returns",
+    trigger: "User wants to track an order or request a return/refund",
+    instructions:
+      "You are a Shopify order & returns specialist.\n1. Ask for the order number and email/verification if needed, then call `lookup_verified_order`.\n2. If the user wants to return an item, collect the reason and call `create_return_request`.",
+    enableShopify: ["shopify_order_tracking", "shopify_return_requests"],
+  },
+  {
+    label: "Shopify Support",
+    trigger: "User needs customer support, a ticket created, or a live human agent",
+    instructions:
+      "You are a Shopify customer support specialist.\n1. Help resolve the customer's question.\n2. Create a support ticket with `create_support_ticket` when follow-up is needed.\n3. Use `escalate_to_human` when the user asks for a live agent.",
+    enableShopify: ["shopify_support_tickets", "shopify_human_handoff"],
+  },
   {
     label: "Refund request",
     trigger: "User wants to return an item or request a refund",
@@ -178,13 +276,23 @@ export default function VfPlaybookModal({
           exitConditions: pb.exitConditions,
           systemTools: pb.systemTools,
           systemToolConfigs: pb.systemToolConfigs,
+          tools: pb.tools,
+          shopifyCapabilities: pb.shopifyCapabilities,
         }),
       })
       const data = await res.json()
       if (!res.ok) {
         setTestError(data.error || "Failed to run playbook")
       } else {
-        setTestOutput(data.reply || "(Empty response)")
+        const { text: cleanReply, cartProposal } = parseCartProposal(data.reply || "")
+        const toolBadge =
+          Array.isArray(data.toolCallsExecuted) && data.toolCallsExecuted.length > 0
+            ? `[Tools used: ${data.toolCallsExecuted.join(", ")}]\n\n`
+            : ""
+        const cartLine = cartProposal
+          ? `\n\n[Cart Action: ${cartProposal.action} · ${cartProposal.productTitle}${cartProposal.price ? ` (${cartProposal.price} ${cartProposal.currencyCode || ""})` : ""}]`
+          : ""
+        setTestOutput(`${toolBadge}${cleanReply || "(Empty response)"}${cartLine}`)
       }
     } catch (err: any) {
       setTestError(err?.message || "Network error")
@@ -508,9 +616,19 @@ export default function VfPlaybookModal({
                         name: prev.name === "Untitled playbook" ? q.label : prev.name,
                         trigger: q.trigger,
                         instructions: q.instructions,
+                        tools: q.enableShopify
+                          ? Array.from(new Set([...prev.tools, "Shopify"]))
+                          : prev.tools,
+                        shopifyCapabilities: q.enableShopify
+                          ? q.enableShopify
+                          : prev.shopifyCapabilities,
                       }))
                     }
-                    className="rounded-lg border border-zinc-200 bg-zinc-50 px-2.5 py-1 text-[11px] font-medium text-zinc-700 hover:bg-zinc-100 hover:border-zinc-300 transition"
+                    className={`rounded-lg border px-2.5 py-1 text-[11px] font-medium transition ${
+                      q.enableShopify
+                        ? "border-emerald-200 bg-emerald-50/70 text-emerald-800 hover:bg-emerald-100"
+                        : "border-zinc-200 bg-zinc-50 text-zinc-700 hover:bg-zinc-100 hover:border-zinc-300"
+                    }`}
                   >
                     {q.label}
                   </button>
@@ -857,6 +975,61 @@ export default function VfPlaybookModal({
                   )
                 })}
               </div>
+
+              {/* Granular Shopify Capabilities when Shopify tool is active */}
+              {pb.tools.includes("Shopify") && (
+                <div className="mt-3 rounded-xl border border-emerald-200 bg-emerald-50/50 p-2.5 space-y-1.5">
+                  <div className="text-[11px] font-semibold text-emerald-900">
+                    Shopify Capabilities
+                  </div>
+                  {SHOPIFY_CAPABILITY_LABELS.map((cap) => {
+                    const activeCaps =
+                      pb.shopifyCapabilities ?? DEFAULT_SHOPIFY_CAPABILITIES
+                    const checked = activeCaps.includes(cap.id)
+                    return (
+                      <div
+                        key={cap.id}
+                        className="flex items-center justify-between gap-1.5 text-[11px] text-emerald-950"
+                      >
+                        <label className="flex items-center gap-2 cursor-pointer min-w-0">
+                          <input
+                            type="checkbox"
+                            checked={checked}
+                            onChange={() => {
+                              const next = checked
+                                ? activeCaps.filter((c) => c !== cap.id)
+                                : [...activeCaps, cap.id]
+                              setPb((prev) => ({ ...prev, shopifyCapabilities: next }))
+                            }}
+                            className="rounded border-emerald-300 text-emerald-600 shrink-0"
+                          />
+                          <span className="truncate">{cap.label}</span>
+                        </label>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const nextCaps = checked
+                              ? activeCaps
+                              : [...activeCaps, cap.id]
+                            setPb((prev) => ({
+                              ...prev,
+                              name:
+                                prev.name === "Untitled playbook" ? cap.label : prev.name,
+                              trigger: cap.templateTrigger,
+                              instructions: cap.templateInstructions,
+                              shopifyCapabilities: nextCaps,
+                            }))
+                          }}
+                          title="Fill Trigger & Instructions with this template"
+                          className="shrink-0 rounded bg-emerald-100 px-1.5 py-0.5 text-[10px] font-medium text-emerald-800 hover:bg-emerald-200 transition"
+                        >
+                          Template
+                        </button>
+                      </div>
+                    )
+                  })}
+                </div>
+              )}
             </div>
 
             {/* System Tools (clickable rows opening Screenshots 2-6 popover) */}

@@ -1,4 +1,16 @@
 import type { ConditionOperator } from "./graphNode"
+import type { ShopifyCapabilityId } from "../lib/shopify-agent-tools"
+import type { ParsedCartProposal } from "../lib/workflowHelpers"
+
+export const VF_SHOPIFY_CAPABILITY_IDS: readonly ShopifyCapabilityId[] = [
+  "shopify_product_search",
+  "shopify_inventory",
+  "shopify_cart_checkout",
+  "shopify_order_tracking",
+  "shopify_return_requests",
+  "shopify_support_tickets",
+  "shopify_human_handoff",
+] as const
 
 export type VfNodeCategory = "scripted" | "agentic" | "tools" | "logic"
 
@@ -235,6 +247,7 @@ export interface VfPlaybook {
   customModel?: string
   apiKey?: string
   tools: string[]
+  shopifyCapabilities?: ShopifyCapabilityId[]
   systemTools: Record<VfSystemToolKey, boolean>
   systemToolConfigs?: Partial<Record<VfSystemToolKey, VfSystemToolConfig>>
   exitConditions: VfPlaybookExitCondition[]
@@ -276,4 +289,5 @@ export interface VfRunMessage {
   cards?: VfCardItem[]
   isCarousel?: boolean
   chosenButtonId?: string
+  cartProposal?: ParsedCartProposal
 }

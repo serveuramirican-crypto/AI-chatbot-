@@ -9,6 +9,7 @@ import {
   Play,
   AlertTriangle,
   CheckCircle2,
+  ShoppingBag,
 } from "lucide-react"
 import type {
   VfCardButton,
@@ -21,6 +22,7 @@ import type {
 import { executeVfGraph, type VfStepAwait } from "@/lib/voiceflow/vfEngine"
 import { loadVfWorkflow } from "@/lib/voiceflow/vfWorkflowStore"
 import { GraphGuardTracker } from "@/lib/graphEngine"
+import { parseCartProposal } from "@/lib/workflowHelpers"
 
 interface VfRunDrawerProps {
   workflowName: string
@@ -78,7 +80,12 @@ export default function VfRunDrawer({
         subPlaybookIds?: string[]
         globalExitConditions?: { id: string; description: string }[]
       }
-    ): Promise<{ reply?: string; error?: string }> => {
+    ): Promise<{
+      reply?: string
+      cartProposal?: VfRunMessage["cartProposal"]
+      toolCallsExecuted?: string[]
+      error?: string
+    }> => {
       const pb = playbooks.find((p) => p.id === playbookId)
       const subPlaybooks = (crewOptions?.subPlaybookIds ?? [])
         .map((id) => playbooks.find((p) => p.id === id))
@@ -88,6 +95,8 @@ export default function VfRunDrawer({
           name: sp!.name,
           trigger: sp!.trigger,
           instructions: sp!.instructions,
+          tools: sp!.tools,
+          shopifyCapabilities: sp!.shopifyCapabilities,
         }))
 
       const lastUserMsg =
@@ -116,12 +125,19 @@ export default function VfRunDrawer({
               : pb?.exitConditions,
             systemTools: pb?.systemTools,
             systemToolConfigs: pb?.systemToolConfigs,
+            tools: pb?.tools,
+            shopifyCapabilities: pb?.shopifyCapabilities,
             subPlaybooks: subPlaybooks.length > 0 ? subPlaybooks : undefined,
           }),
         })
         const data = await res.json()
         if (!res.ok) return { error: data.error || "Playbook execution failed" }
-        return { reply: data.reply }
+        const { text: cleanText, cartProposal } = parseCartProposal(data.reply || "")
+        return {
+          reply: cleanText,
+          cartProposal: cartProposal ?? undefined,
+          toolCallsExecuted: data.toolCallsExecuted,
+        }
       } catch (err: any) {
         return { error: err?.message || "Network error running playbook" }
       }
@@ -415,6 +431,47 @@ export default function VfRunDrawer({
                       </div>
                     </div>
                   ))}
+                </div>
+              )}
+
+              {m.cartProposal && (
+                <div className="mt-2 w-full max-w-[85%] rounded-xl border border-emerald-200 bg-white p-3 shadow-xs space-y-2">
+                  <div className="flex items-center gap-2.5">
+                    {m.cartProposal.imageUrl ? (
+                      // eslint-disable-next-line @next/next/no-img-element
+                      <img
+                        src={m.cartProposal.imageUrl}
+                        alt={m.cartProposal.productTitle}
+                        className="h-11 w-11 rounded-lg object-cover border border-zinc-200"
+                      />
+                    ) : (
+                      <div className="flex h-11 w-11 items-center justify-center rounded-lg bg-emerald-50 text-emerald-600">
+                        <ShoppingBag className="h-5 w-5" />
+                      </div>
+                    )}
+                    <div className="min-w-0 flex-1">
+                      <div className="text-xs font-semibold text-zinc-900 truncate">
+                        {m.cartProposal.productTitle}
+                      </div>
+                      <div className="text-[11px] text-zinc-500">
+                        {m.cartProposal.variantTitle ? `${m.cartProposal.variantTitle} · ` : ""}
+                        {m.cartProposal.quantity ? `Qty ${m.cartProposal.quantity}` : ""}
+                        {m.cartProposal.price
+                          ? ` · ${m.cartProposal.price} ${m.cartProposal.currencyCode || ""}`
+                          : ""}
+                      </div>
+                    </div>
+                  </div>
+                  <div className="flex items-center justify-between rounded-lg bg-emerald-50 px-2.5 py-1.5 text-[11px] font-medium text-emerald-800">
+                    <span>
+                      {m.cartProposal.action === "checkout:redirect"
+                        ? "Ready to proceed to Shopify Checkout"
+                        : `Cart action: ${m.cartProposal.action}`}
+                    </span>
+                    <span className="text-[10px] uppercase tracking-wide text-emerald-600">
+                      Storefront Bridge
+                    </span>
+                  </div>
                 </div>
               )}
 

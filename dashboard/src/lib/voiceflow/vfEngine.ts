@@ -15,6 +15,7 @@ import type {
   VfRunMessage,
   VfWorkflow,
 } from "../../types/voiceflow"
+import type { ParsedCartProposal } from "../../lib/workflowHelpers"
 
 function normalizeVariableName(name: string): string {
   return name.trim().replace(/^\{+|\}+$/g, "").trim()
@@ -246,7 +247,12 @@ export interface VfEngineCallbacks {
       subPlaybookIds?: string[]
       globalExitConditions?: { id: string; description: string }[]
     }
-  ) => Promise<{ reply?: string; error?: string }>
+  ) => Promise<{
+    reply?: string
+    cartProposal?: ParsedCartProposal
+    toolCallsExecuted?: string[]
+    error?: string
+  }>
   onLoadWorkflow?: (workflowId: string) => Promise<VfWorkflow | null>
   onFetch?: typeof fetch
 }
@@ -736,7 +742,12 @@ export async function executeVfGraph(options: {
               errorMessage: res.error,
             }
           }
-          if (res.reply) emitMsg("bot", res.reply)
+          if (res.toolCallsExecuted?.length) {
+            emitLog("info", `Shopify tools executed: ${res.toolCallsExecuted.join(", ")}`, node)
+          }
+          if (res.reply || res.cartProposal) {
+            emitMsg("bot", res.reply || "", { cartProposal: res.cartProposal })
+          }
         } else {
           emitLog("warn", `Playbook node "${node.label}" has no playbook selected.`, node)
         }
@@ -768,7 +779,12 @@ export async function executeVfGraph(options: {
               errorMessage: res.error,
             }
           }
-          if (res.reply) emitMsg("bot", res.reply)
+          if (res.toolCallsExecuted?.length) {
+            emitLog("info", `Crew Shopify tools executed: ${res.toolCallsExecuted.join(", ")}`, node)
+          }
+          if (res.reply || res.cartProposal) {
+            emitMsg("bot", res.reply || "", { cartProposal: res.cartProposal })
+          }
         } else {
           emitLog("warn", `Crew node "${node.label}" has no Root playbook selected.`, node)
         }

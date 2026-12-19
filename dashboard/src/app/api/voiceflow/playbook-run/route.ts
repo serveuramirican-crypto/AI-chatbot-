@@ -1,5 +1,11 @@
 import { NextResponse } from "next/server"
 import { supabaseServer } from "@/lib/supabase-server"
+import {
+  SHOPIFY_AGENT_TOOL_NAMES,
+  SHOPIFY_CAPABILITY_IDS,
+  executeShopifyAgentTool,
+  resolveEnabledShopifyTools,
+} from "@/lib/shopify-agent-tools"
 
 export async function POST(req: Request) {
   try {
@@ -18,7 +24,10 @@ export async function POST(req: Request) {
       exitConditions,
       systemTools,
       systemToolConfigs,
+      tools: reqTools,
+      shopifyCapabilities: reqShopifyCaps,
       subPlaybooks,
+      sessionId,
     } = body
 
     let provider: "openai" | "openrouter" =
@@ -31,6 +40,8 @@ export async function POST(req: Request) {
     let finalInstructions: string = instructions || ""
     let finalTrigger: string = trigger || ""
     let finalName: string = reqPlaybookName || ""
+    let finalTools: string[] = Array.isArray(reqTools) ? reqTools : []
+    let finalShopifyCaps: string[] = Array.isArray(reqShopifyCaps) ? reqShopifyCaps : []
 
     // Look up persisted playbook in Supabase `agents` if needed
     if (playbookId) {
@@ -51,6 +62,12 @@ export async function POST(req: Request) {
         if (!reqProvider && kb.provider) {
           provider = kb.provider === "openrouter" ? "openrouter" : "openai"
         }
+        if (finalTools.length === 0 && Array.isArray(row.tools)) {
+          finalTools = row.tools
+        }
+        if (finalShopifyCaps.length === 0 && Array.isArray(kb.shopifyCapabilities)) {
+          finalShopifyCaps = kb.shopifyCapabilities
+        }
         if (!reqModel && row.model_id) {
           const [, ...rest] = String(row.model_id).split(":")
           const parsedModel = rest.join(":")
@@ -62,7 +79,6 @@ export async function POST(req: Request) {
       }
     }
 
-    // Fallback to environment variables if no key was pasted on the playbook
     if (!apiKey) {
       apiKey =
         provider === "openai"
@@ -78,6 +94,27 @@ export async function POST(req: Request) {
         { status: 400 }
       )
     }
+
+    // Resolve Shopify capabilities across Root Playbook and any Crew Sub-Playbooks
+    const enabledShopifyCaps = new Set<string>()
+    const addCapsIfShopifyEnabled = (toolsArr: string[], capsArr?: string[]) => {
+      if (!toolsArr.includes("Shopify")) return
+      const effective =
+        Array.isArray(capsArr) && capsArr.length > 0 ? capsArr : [...SHOPIFY_CAPABILITY_IDS]
+      for (const c of effective) enabledShopifyCaps.add(c)
+    }
+
+    addCapsIfShopifyEnabled(finalTools, finalShopifyCaps)
+    if (Array.isArray(subPlaybooks)) {
+      for (const sp of subPlaybooks) {
+        if (Array.isArray(sp?.tools)) {
+          addCapsIfShopifyEnabled(sp.tools, sp.shopifyCapabilities)
+        }
+      }
+    }
+
+    const { schemas: shopifySchemas, allowedToolNames } =
+      resolveEnabledShopifyTools(enabledShopifyCaps)
 
     const varSummary =
       variables && Object.keys(variables).length > 0
@@ -126,11 +163,22 @@ export async function POST(req: Request) {
           ].join("\n")
         : ""
 
+    const shopifyGuidance =
+      shopifySchemas.length > 0
+        ? [
+            "### LIVE SHOPIFY STORE TOOLS ENABLED",
+            "You have direct access to real-time Shopify store tools. ALWAYS use these tools to look up products, compare items, check live inventory/prices, propose cart/checkout actions, track orders, create returns, or escalate to human support.",
+            "Never invent product prices, stock levels, variant IDs, or order statuses.",
+            "When adding items to cart or redirecting to checkout via `propose_cart_action`, include the returned `<cart_proposal>...</cart_proposal>` tag verbatim in your final response.",
+          ].join("\n")
+        : ""
+
     const systemPrompt = [
       finalName ? `Playbook name / role: ${finalName}` : "",
       finalTrigger ? `Trigger context: ${finalTrigger}` : "",
       finalInstructions || "You are a helpful AI assistant.",
       crewSection,
+      shopifyGuidance,
       enabledToolsDesc ? `Enabled system tools:\n${enabledToolsDesc}` : "",
       `Current workflow variables:\n${varSummary}`,
       exitDesc,
@@ -152,31 +200,91 @@ export async function POST(req: Request) {
       headers["X-Title"] = "Voiceflow Version Playbook"
     }
 
-    const response = await fetch(endpoint, {
-      method: "POST",
-      headers,
-      body: JSON.stringify({
-        model,
-        messages: [
-          { role: "system", content: systemPrompt },
-          { role: "user", content: userMessage || "Begin." },
-        ],
-        temperature: 0.3,
-        max_tokens: 700,
-      }),
-    })
+    const currentMessages: any[] = [
+      { role: "system", content: systemPrompt },
+      { role: "user", content: userMessage || "Begin." },
+    ]
 
-    if (!response.ok) {
-      const errText = await response.text()
-      return NextResponse.json(
-        { error: `${provider.toUpperCase()} error (${response.status}): ${errText.slice(0, 200)}` },
-        { status: response.status }
-      )
+    const toolCallsExecuted: string[] = []
+    let finalReply = ""
+
+    // Bounded tool-calling loop (up to 5 rounds)
+    for (let round = 0; round < 5; round++) {
+      const payload: Record<string, any> = {
+        model,
+        messages: currentMessages,
+        temperature: 0.3,
+        max_tokens: 800,
+      }
+      if (shopifySchemas.length > 0) {
+        payload.tools = shopifySchemas
+        payload.tool_choice = "auto"
+      }
+
+      const response = await fetch(endpoint, {
+        method: "POST",
+        headers,
+        body: JSON.stringify(payload),
+      })
+
+      if (!response.ok) {
+        const errText = await response.text()
+        return NextResponse.json(
+          { error: `${provider.toUpperCase()} error (${response.status}): ${errText.slice(0, 200)}` },
+          { status: response.status }
+        )
+      }
+
+      const data = await response.json()
+      const choice = data?.choices?.[0]
+      const msg = choice?.message
+      if (!msg) break
+
+      const toolCalls = Array.isArray(msg.tool_calls) ? msg.tool_calls : []
+      if (toolCalls.length === 0) {
+        finalReply = (msg.content || "").trim()
+        break
+      }
+
+      currentMessages.push({
+        role: "assistant",
+        content: msg.content ?? null,
+        tool_calls: toolCalls,
+      })
+
+      for (const tc of toolCalls) {
+        const fnName: string = tc?.function?.name || ""
+        let parsedArgs: Record<string, any> = {}
+        try {
+          parsedArgs = tc?.function?.arguments ? JSON.parse(tc.function.arguments) : {}
+        } catch {
+          parsedArgs = {}
+        }
+
+        let toolResult = `Tool "${fnName}" is not available.`
+        if (SHOPIFY_AGENT_TOOL_NAMES.has(fnName)) {
+          toolCallsExecuted.push(fnName)
+          toolResult = await executeShopifyAgentTool(fnName, parsedArgs, {
+            sessionId: sessionId || undefined,
+            allowedToolNames,
+          })
+        }
+
+        currentMessages.push({
+          role: "tool",
+          tool_call_id: tc.id,
+          name: fnName,
+          content: toolResult,
+        })
+      }
     }
 
-    const data = await response.json()
-    const reply = data?.choices?.[0]?.message?.content?.trim() || ""
-    return NextResponse.json({ reply, model, provider })
+    return NextResponse.json({
+      reply: finalReply,
+      model,
+      provider,
+      toolCallsExecuted,
+    })
   } catch (err: any) {
     return NextResponse.json(
       { error: err?.message || "Failed to execute playbook" },
