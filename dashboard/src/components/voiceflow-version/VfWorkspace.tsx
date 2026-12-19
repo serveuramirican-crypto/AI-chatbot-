@@ -180,6 +180,8 @@ export default function VfWorkspace() {
     startMouseY: number
     origX: number
     origY: number
+    pressedAt: number
+    activated: boolean
   } | null>(null)
   const panDragRef = useRef<{
     startMouseX: number
@@ -479,8 +481,6 @@ export default function VfWorkspace() {
   const handleMouseDownNode = (e: React.MouseEvent, nodeId: string) => {
     if (e.button !== 0 || toolMode === "pan") return
     e.stopPropagation()
-    // Keep the currently selected node fixed in place while its settings panel is open
-    if (selectedNodeId === nodeId) return
     const node = activeWorkflow?.nodes.find((n) => n.id === nodeId)
     if (!node) return
     dragNodeRef.current = {
@@ -489,6 +489,8 @@ export default function VfWorkspace() {
       startMouseY: e.clientY,
       origX: node.position.x,
       origY: node.position.y,
+      pressedAt: Date.now(),
+      activated: false,
     }
   }
 
@@ -553,7 +555,18 @@ export default function VfWorkspace() {
   useEffect(() => {
     const onMove = (e: MouseEvent) => {
       if (dragNodeRef.current) {
-        const { nodeId, startMouseX, startMouseY, origX, origY } = dragNodeRef.current
+        const drag = dragNodeRef.current
+        const screenDist = Math.hypot(
+          e.clientX - drag.startMouseX,
+          e.clientY - drag.startMouseY
+        )
+        if (!drag.activated) {
+          const heldMs = Date.now() - drag.pressedAt
+          // Require holding the mouse button (~180ms) or deliberate drag (>8px) before moving
+          if (heldMs < 180 && screenDist < 8) return
+          drag.activated = true
+        }
+        const { nodeId, startMouseX, startMouseY, origX, origY } = drag
         const dx = (e.clientX - startMouseX) / zoom
         const dy = (e.clientY - startMouseY) / zoom
         const newPos = { x: origX + dx, y: origY + dy }
