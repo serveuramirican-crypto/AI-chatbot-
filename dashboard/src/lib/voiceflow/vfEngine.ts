@@ -145,9 +145,31 @@ export function getNodeOutputPorts(node: VfNode): VfPort[] {
     }
 
     case "workflow":
-    case "playbook":
-    case "crew":
       return [{ id: "default", label: "Next", kind: "default" }]
+
+    case "playbook": {
+      const exits = d.exitConditions ?? []
+      if (exits.length > 0) {
+        return exits.map((ec, idx) => ({
+          id: `exit:${ec.id}`,
+          label: ec.label || `Exit ${idx + 1}`,
+          kind: "exit",
+        }))
+      }
+      return [{ id: "default", label: "Next", kind: "default" }]
+    }
+
+    case "crew": {
+      const exits = d.crewExitConditions ?? []
+      if (exits.length > 0) {
+        return exits.map((ec, idx) => ({
+          id: `exit:${ec.id}`,
+          label: ec.description || `Exit ${idx + 1}`,
+          kind: "exit",
+        }))
+      }
+      return [{ id: "default", label: "Next", kind: "default" }]
+    }
 
     case "handoff":
       return [{ id: "default", label: "After handoff", kind: "default" }]
@@ -216,6 +238,11 @@ export interface VfEngineCallbacks {
   onMessage?: (msg: VfRunMessage) => void
   onLog?: (log: VfExecutionLog) => void
   onCallAI?: (prompt: string, variables: Record<string, string>) => Promise<string>
+  onRunPlaybook?: (
+    playbookId: string,
+    variables: Record<string, string>,
+    extraInstructions?: string
+  ) => Promise<{ reply?: string; error?: string }>
   onLoadWorkflow?: (workflowId: string) => Promise<VfWorkflow | null>
   onFetch?: typeof fetch
 }
@@ -674,9 +701,7 @@ export async function executeVfGraph(options: {
         break
       }
 
-      case "operator":
-      case "playbook":
-      case "crew": {
+      case "operator": {
         const prompt = interpolateVariables(d.operatorPrompt || "", variables)
         if (prompt && callbacks?.onCallAI) {
           const reply = await callbacks.onCallAI(prompt, variables)
@@ -685,6 +710,62 @@ export async function executeVfGraph(options: {
           emitLog("info", `Executed ${node.type} step.`, node)
         }
         const firstExit = d.exitConditions?.[0]
+        const port = firstExit ? `exit:${firstExit.id}` : "default"
+        currentNodeId = findNextNodeId(edges, node.id, port)
+        break
+      }
+
+      case "playbook": {
+        if (d.playbookId && callbacks?.onRunPlaybook) {
+          const res = await callbacks.onRunPlaybook(
+            d.playbookId,
+            variables,
+            d.operatorPrompt
+          )
+          if (res.error) {
+            emitLog("error", res.error, node)
+            emitMsg("system", res.error)
+            return {
+              status: "error",
+              variables,
+              stepsExecuted: guard.getTotalSteps(),
+              errorMessage: res.error,
+            }
+          }
+          if (res.reply) emitMsg("bot", res.reply)
+        } else {
+          emitLog("warn", `Playbook node "${node.label}" has no playbook selected.`, node)
+        }
+        const firstExit = d.exitConditions?.[0]
+        const port = firstExit ? `exit:${firstExit.id}` : "default"
+        currentNodeId = findNextNodeId(edges, node.id, port)
+        break
+      }
+
+      case "crew": {
+        const rootId = d.crewRootPlaybookId
+        if (rootId && callbacks?.onRunPlaybook) {
+          const subCount = d.crewSubPlaybookIds?.length ?? 0
+          const crewNote =
+            subCount > 0
+              ? `You are the Root Playbook of a Crew with ${subCount} collaborating sub-playbook(s).`
+              : undefined
+          const res = await callbacks.onRunPlaybook(rootId, variables, crewNote)
+          if (res.error) {
+            emitLog("error", res.error, node)
+            emitMsg("system", res.error)
+            return {
+              status: "error",
+              variables,
+              stepsExecuted: guard.getTotalSteps(),
+              errorMessage: res.error,
+            }
+          }
+          if (res.reply) emitMsg("bot", res.reply)
+        } else {
+          emitLog("warn", `Crew node "${node.label}" has no Root playbook selected.`, node)
+        }
+        const firstExit = d.crewExitConditions?.[0]
         const port = firstExit ? `exit:${firstExit.id}` : "default"
         currentNodeId = findNextNodeId(edges, node.id, port)
         break

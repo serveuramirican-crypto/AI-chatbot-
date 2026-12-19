@@ -19,6 +19,7 @@ import type {
   VfConditionPath,
   VfNode,
   VfNodeData,
+  VfPlaybook,
   VfWorkflowMeta,
 } from "@/types/voiceflow"
 
@@ -57,12 +58,14 @@ interface VfConfigPanelProps {
   onRenameWorkflow: (name: string) => void
   availableVariables: string[]
   workflows: VfWorkflowMeta[]
+  playbooks?: VfPlaybook[]
   currentWorkflowId: string | null
   onUpdateNode: (nodeId: string, updater: (prev: VfNode) => VfNode) => void
   onDuplicateNode: (nodeId: string) => void
   onDeleteNode: (nodeId: string) => void
   onClose: () => void
   onCreateSubWorkflow?: () => void
+  onOpenPlaybookModal?: (playbookId?: string, nodeId?: string) => void
 }
 
 const uid = () => `${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`
@@ -75,12 +78,14 @@ export default function VfConfigPanel({
   onRenameWorkflow,
   availableVariables,
   workflows,
+  playbooks = [],
   currentWorkflowId,
   onUpdateNode,
   onDuplicateNode,
   onDeleteNode,
   onClose,
   onCreateSubWorkflow,
+  onOpenPlaybookModal,
 }: VfConfigPanelProps) {
   const [menuOpen, setMenuOpen] = useState(false)
   const [activeCardIdx, setActiveCardIdx] = useState(0)
@@ -1488,20 +1493,193 @@ export default function VfConfigPanel({
           </>
         )}
 
-        {/* PLAYBOOK / CREW */}
-        {(node.type === "playbook" || node.type === "crew") && (
-          <div>
-            <label className="block text-xs font-medium text-zinc-700 mb-1">
-              Instructions / Prompt
-            </label>
-            <textarea
-              rows={5}
-              value={d.operatorPrompt || ""}
-              onChange={(e) => patchData({ operatorPrompt: e.target.value })}
-              placeholder={`Configure ${node.type} behavior...`}
-              className="w-full rounded-lg border border-zinc-200 px-2.5 py-2 text-xs"
-            />
-          </div>
+        {/* PLAYBOOK (Screenshot 1) */}
+        {node.type === "playbook" && (
+          <>
+            <div>
+              <label className="block text-xs font-medium text-zinc-700 mb-1">
+                Playbook
+              </label>
+              <select
+                value={d.playbookId || ""}
+                onChange={(e) => {
+                  const selectedId = e.target.value
+                  const found = playbooks.find((p) => p.id === selectedId)
+                  patchData({
+                    playbookId: selectedId || undefined,
+                    exitConditions: found
+                      ? found.exitConditions.map((ec) => ({
+                          id: ec.id,
+                          label: ec.description,
+                        }))
+                      : [],
+                  })
+                }}
+                className="w-full rounded-lg border border-zinc-200 bg-white px-2.5 py-2 text-xs text-zinc-800"
+              >
+                <option value="">Select existing playbook</option>
+                {playbooks.map((pb) => (
+                  <option key={pb.id} value={pb.id}>
+                    {pb.name} ({pb.provider === "openai" ? "OpenAI" : "OpenRouter"} ·{" "}
+                    {pb.model === "custom" ? pb.customModel || "custom" : pb.model})
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            {d.playbookId && (
+              <button
+                type="button"
+                onClick={() => onOpenPlaybookModal?.(d.playbookId, node.id)}
+                className="w-full rounded-lg border border-zinc-200 bg-zinc-50 py-2 text-xs font-medium text-zinc-800 hover:bg-zinc-100 transition"
+              >
+                Open Playbook Editor &amp; Model Settings
+              </button>
+            )}
+
+            <div className="flex items-center gap-2 text-[11px] text-zinc-400">
+              <div className="h-px flex-1 bg-zinc-200" />
+              <span>Or</span>
+              <div className="h-px flex-1 bg-zinc-200" />
+            </div>
+
+            <button
+              type="button"
+              onClick={() => onOpenPlaybookModal?.(undefined, node.id)}
+              className="w-full rounded-lg bg-[#2563EB] py-2 text-xs font-semibold text-white hover:bg-[#1D4ED8] transition"
+            >
+              New playbook
+            </button>
+          </>
+        )}
+
+        {/* CREW (Screenshot 3 + Voiceflow Crew Docs) */}
+        {node.type === "crew" && (
+          <>
+            <div>
+              <label className="block text-xs font-medium text-zinc-700 mb-1">
+                Root playbook
+              </label>
+              <select
+                value={d.crewRootPlaybookId || ""}
+                onChange={(e) => patchData({ crewRootPlaybookId: e.target.value || undefined })}
+                className="w-full rounded-lg border border-zinc-200 bg-white px-2.5 py-2 text-xs text-zinc-800"
+              >
+                <option value="">Select playbook</option>
+                {playbooks.map((pb) => (
+                  <option key={pb.id} value={pb.id}>
+                    {pb.name}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div>
+              <div className="flex items-center justify-between mb-1.5">
+                <span className="text-xs font-medium text-zinc-700">Sub-playbooks</span>
+                <button
+                  type="button"
+                  onClick={() => onOpenPlaybookModal?.(undefined, undefined)}
+                  className="text-[11px] font-medium text-blue-600 hover:underline"
+                >
+                  + New playbook
+                </button>
+              </div>
+              <div className="space-y-1.5">
+                {playbooks
+                  .filter((pb) => pb.id !== d.crewRootPlaybookId)
+                  .map((pb) => {
+                    const included = (d.crewSubPlaybookIds ?? []).includes(pb.id)
+                    return (
+                      <label
+                        key={pb.id}
+                        className="flex items-center justify-between rounded-lg border border-zinc-200 px-2.5 py-1.5 text-xs cursor-pointer hover:bg-zinc-50"
+                      >
+                        <span className="truncate text-zinc-700">{pb.name}</span>
+                        <input
+                          type="checkbox"
+                          checked={included}
+                          onChange={() => {
+                            const curr = d.crewSubPlaybookIds ?? []
+                            patchData({
+                              crewSubPlaybookIds: included
+                                ? curr.filter((id) => id !== pb.id)
+                                : [...curr, pb.id],
+                            })
+                          }}
+                          className="rounded border-zinc-300 text-blue-600"
+                        />
+                      </label>
+                    )
+                  })}
+              </div>
+            </div>
+
+            <div className="border-t border-zinc-100 pt-2">
+              <div className="flex items-center justify-between mb-1.5">
+                <span className="text-xs font-medium text-zinc-700">
+                  Global exit conditions
+                </span>
+                <button
+                  type="button"
+                  onClick={() =>
+                    patchData({
+                      crewExitConditions: [
+                        ...(d.crewExitConditions ?? []),
+                        {
+                          id: uid(),
+                          description: `Exit ${(d.crewExitConditions?.length ?? 0) + 1}`,
+                        },
+                      ],
+                    })
+                  }
+                  className="flex items-center gap-0.5 text-xs font-medium text-blue-600 hover:underline"
+                >
+                  <Plus className="h-3 w-3" /> Add
+                </button>
+              </div>
+              <div className="space-y-1.5">
+                {(d.crewExitConditions ?? []).map((ec, idx) => (
+                  <div key={ec.id} className="flex items-center gap-1.5">
+                    <input
+                      type="text"
+                      value={ec.description}
+                      onChange={(e) => {
+                        const next = [...(d.crewExitConditions ?? [])]
+                        next[idx] = { ...ec, description: e.target.value }
+                        patchData({ crewExitConditions: next })
+                      }}
+                      className="flex-1 rounded border border-zinc-200 px-2 py-1 text-xs"
+                    />
+                    <button
+                      type="button"
+                      onClick={() =>
+                        patchData({
+                          crewExitConditions: (d.crewExitConditions ?? []).filter(
+                            (x) => x.id !== ec.id
+                          ),
+                        })
+                      }
+                      className="text-zinc-400 hover:text-red-500"
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                    </button>
+                  </div>
+                ))}
+              </div>
+            </div>
+
+            <div className="border-t border-zinc-100 pt-2 space-y-1">
+              {renderToggle("Talks first", d.crewTalksFirst ?? true, (v) =>
+                patchData({ crewTalksFirst: v })
+              )}
+              {renderToggle(
+                "Listen for other triggers",
+                d.crewListenForOtherTriggers ?? true,
+                (v) => patchData({ crewListenForOtherTriggers: v })
+              )}
+            </div>
+          </>
         )}
       </div>
     </aside>

@@ -21,8 +21,9 @@ import {
   LogOut,
   BookOpen,
   Users,
+  Plus,
 } from "lucide-react"
-import type { VfNode, VfNodeType } from "@/types/voiceflow"
+import type { VfNode, VfNodeType, VfPlaybook } from "@/types/voiceflow"
 import { getNodeOutputPorts } from "@/lib/voiceflow/vfEngine"
 
 export const VF_START_WIDTH = 112
@@ -156,6 +157,8 @@ interface VfCanvasNodeProps {
   isSelected: boolean
   selectedSubStep?: "listen" | null
   isMergeTarget?: boolean
+  playbooks?: VfPlaybook[]
+  onOpenPlaybookModal?: (playbookId?: string, nodeId?: string) => void
   onMouseDownNode: (e: React.MouseEvent, nodeId: string) => void
   onSelectNode: (nodeId: string, subStep?: "listen" | null) => void
   onStartConnect: (e: React.MouseEvent, nodeId: string, portId: string) => void
@@ -167,6 +170,8 @@ export default function VfCanvasNode({
   isSelected,
   selectedSubStep,
   isMergeTarget,
+  playbooks = [],
+  onOpenPlaybookModal,
   onMouseDownNode,
   onSelectNode,
   onStartConnect,
@@ -213,6 +218,196 @@ export default function VfCanvasNode({
   const ports = getNodeOutputPorts(node)
   const singleDefault = isSingleDefaultPort(node)
   const preview = getPreviewText(node)
+
+  // Dedicated Voiceflow-style Playbook pill card (Screenshot 1)
+  if (node.type === "playbook") {
+    const linkedPb = playbooks.find((p) => p.id === node.data?.playbookId)
+    return (
+      <div
+        style={{ left: node.position.x, top: node.position.y, width: 224 }}
+        onMouseDown={(e) => onMouseDownNode(e, node.id)}
+        onMouseUp={(e) => {
+          e.stopPropagation()
+          onCompleteConnect(node.id)
+        }}
+        onClick={(e) => {
+          e.stopPropagation()
+          onSelectNode(node.id, null)
+        }}
+        className={`absolute rounded-xl bg-white border shadow-sm select-none cursor-grab active:cursor-grabbing transition-shadow ${
+          isSelected
+            ? "border-blue-500 ring-2 ring-blue-500/20 shadow-md"
+            : "border-zinc-200 hover:border-zinc-300 hover:shadow-md"
+        }`}
+      >
+        <button
+          type="button"
+          onMouseUp={(e) => {
+            e.stopPropagation()
+            onCompleteConnect(node.id)
+          }}
+          className="absolute -left-2 top-[16px] h-4 w-4 rounded-full bg-white border-2 border-zinc-400 hover:border-blue-500"
+        />
+        <div className="flex items-center justify-between px-3 py-2.5">
+          <div className="flex items-center gap-2 min-w-0">
+            <BookOpen className="h-3.5 w-3.5 text-zinc-500 shrink-0" />
+            <span className="truncate text-xs font-medium text-zinc-800">
+              {linkedPb ? linkedPb.name : "Select playbook"}
+            </span>
+          </div>
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation()
+              onOpenPlaybookModal?.(linkedPb?.id, node.id)
+            }}
+            title={linkedPb ? "Edit playbook" : "Create new playbook"}
+            className="flex h-5 w-5 shrink-0 items-center justify-center rounded border border-zinc-200 bg-zinc-50 text-zinc-600 hover:bg-zinc-100 hover:text-zinc-900"
+          >
+            <Plus className="h-3 w-3" />
+          </button>
+        </div>
+        {singleDefault ? (
+          <button
+            type="button"
+            onMouseDown={(e) => {
+              e.stopPropagation()
+              onStartConnect(e, node.id, "default")
+            }}
+            className="absolute -right-2 top-[16px] h-4 w-4 rounded-full bg-white border-2 border-zinc-400 hover:border-blue-500 cursor-crosshair"
+          />
+        ) : (
+          <div className="border-t border-zinc-100">
+            {ports.map((port) => (
+              <div
+                key={port.id}
+                style={{ height: VF_PORT_ROW_H }}
+                className="relative flex items-center justify-between px-3 text-[11px] text-zinc-600 border-b last:border-b-0 border-zinc-50"
+              >
+                <span className="truncate">{port.label}</span>
+                <button
+                  type="button"
+                  onMouseDown={(e) => {
+                    e.stopPropagation()
+                    onStartConnect(e, node.id, port.id)
+                  }}
+                  className="absolute -right-2 top-1/2 -translate-y-1/2 h-3.5 w-3.5 rounded-full bg-white border-2 border-zinc-400 hover:border-blue-500 cursor-crosshair"
+                />
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
+    )
+  }
+
+  // Dedicated Voiceflow-style Crew container card (Screenshot 3)
+  if (node.type === "crew") {
+    const rootPb = playbooks.find((p) => p.id === node.data?.crewRootPlaybookId)
+    const subPbs = (node.data?.crewSubPlaybookIds ?? [])
+      .map((id) => playbooks.find((p) => p.id === id))
+      .filter(Boolean) as VfPlaybook[]
+    return (
+      <div
+        style={{ left: node.position.x, top: node.position.y, width: 256 }}
+        onMouseDown={(e) => onMouseDownNode(e, node.id)}
+        onMouseUp={(e) => {
+          e.stopPropagation()
+          onCompleteConnect(node.id)
+        }}
+        onClick={(e) => {
+          e.stopPropagation()
+          onSelectNode(node.id, null)
+        }}
+        className={`absolute rounded-xl bg-white border shadow-sm select-none cursor-grab active:cursor-grabbing transition-shadow ${
+          isSelected
+            ? "border-blue-500 ring-2 ring-blue-500/20 shadow-md"
+            : "border-zinc-200 hover:border-zinc-300 hover:shadow-md"
+        }`}
+      >
+        <button
+          type="button"
+          onMouseUp={(e) => {
+            e.stopPropagation()
+            onCompleteConnect(node.id)
+          }}
+          className="absolute -left-2 top-[16px] h-4 w-4 rounded-full bg-white border-2 border-zinc-400 hover:border-blue-500"
+        />
+        {/* Crew Top Header Bar */}
+        <div className="flex items-center justify-between rounded-t-xl bg-zinc-100 px-3 py-2 border-b border-zinc-200">
+          <div className="flex items-center gap-1.5 text-xs font-semibold text-zinc-700">
+            <Users className="h-3.5 w-3.5 text-zinc-500" />
+            <span>{node.label || "Crew"}</span>
+          </div>
+          {singleDefault && (
+            <button
+              type="button"
+              onMouseDown={(e) => {
+                e.stopPropagation()
+                onStartConnect(e, node.id, "default")
+              }}
+              className="absolute -right-2 top-[16px] h-4 w-4 rounded-full bg-white border-2 border-zinc-400 hover:border-blue-500 cursor-crosshair"
+            />
+          )}
+        </div>
+        {/* Crew Body */}
+        {!rootPb ? (
+          <div className="p-4 text-center space-y-1.5">
+            <div className="mx-auto flex h-7 w-7 items-center justify-center rounded-lg bg-zinc-100 text-zinc-600">
+              <Cpu className="h-4 w-4" />
+            </div>
+            <div className="text-xs font-semibold text-zinc-900">Build your crew</div>
+            <p className="text-[11px] leading-snug text-zinc-500">
+              Crews let multiple playbooks collaborate under one framework to complete tasks.
+            </p>
+          </div>
+        ) : (
+          <div className="p-3 space-y-2">
+            <div className="rounded-lg border border-blue-200 bg-blue-50/50 px-2.5 py-1.5 text-xs">
+              <div className="text-[10px] font-semibold uppercase text-blue-600">Root Playbook</div>
+              <div className="font-medium text-zinc-900 truncate">{rootPb.name}</div>
+            </div>
+            {subPbs.length > 0 && (
+              <div className="space-y-1">
+                <div className="text-[10px] font-semibold uppercase text-zinc-400">
+                  Sub-playbooks ({subPbs.length})
+                </div>
+                {subPbs.map((sp) => (
+                  <div
+                    key={sp.id}
+                    className="rounded border border-zinc-200 bg-zinc-50 px-2 py-1 text-[11px] text-zinc-700 truncate"
+                  >
+                    {sp.name}
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        )}
+        {!singleDefault && ports.length > 0 && (
+          <div className="border-t border-zinc-100">
+            {ports.map((port) => (
+              <div
+                key={port.id}
+                style={{ height: VF_PORT_ROW_H }}
+                className="relative flex items-center justify-between px-3 text-[11px] text-zinc-600 border-b last:border-b-0 border-zinc-50"
+              >
+                <span className="truncate">{port.label}</span>
+                <button
+                  type="button"
+                  onMouseDown={(e) => {
+                    e.stopPropagation()
+                    onStartConnect(e, node.id, port.id)
+                  }}
+                  className="absolute -right-2 top-1/2 -translate-y-1/2 h-3.5 w-3.5 rounded-full bg-white border-2 border-zinc-400 hover:border-blue-500 cursor-crosshair"
+                />
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
+    )
+  }
 
   return (
     <div

@@ -15,6 +15,7 @@ import type {
   VfEdge,
   VfExecutionLog,
   VfNode,
+  VfPlaybook,
   VfRunMessage,
 } from "@/types/voiceflow"
 import { executeVfGraph, type VfStepAwait } from "@/lib/voiceflow/vfEngine"
@@ -25,6 +26,7 @@ interface VfRunDrawerProps {
   workflowName: string
   nodes: VfNode[]
   edges: VfEdge[]
+  playbooks?: VfPlaybook[]
   onClose: () => void
 }
 
@@ -32,6 +34,7 @@ export default function VfRunDrawer({
   workflowName,
   nodes,
   edges,
+  playbooks = [],
   onClose,
 }: VfRunDrawerProps) {
   const [messages, setMessages] = useState<VfRunMessage[]>([])
@@ -66,6 +69,46 @@ export default function VfRunDrawer({
     return `[AI Prompt]: ${prompt}`
   }, [])
 
+  const runPlaybook = useCallback(
+    async (
+      playbookId: string,
+      vars: Record<string, string>,
+      extraInstructions?: string
+    ): Promise<{ reply?: string; error?: string }> => {
+      const pb = playbooks.find((p) => p.id === playbookId)
+      const lastUserMsg =
+        [...messages].reverse().find((m) => m.role === "user")?.text ||
+        vars.last_utterance ||
+        "Hello"
+      try {
+        const res = await fetch("/api/voiceflow/playbook-run", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            playbookId,
+            provider: pb?.provider,
+            model: pb?.model,
+            customModel: pb?.customModel,
+            apiKey: pb?.apiKey,
+            trigger: pb?.trigger,
+            instructions: [pb?.instructions || "", extraInstructions || ""]
+              .filter(Boolean)
+              .join("\n\n"),
+            userMessage: lastUserMsg,
+            variables: vars,
+            exitConditions: pb?.exitConditions,
+          }),
+        })
+        const data = await res.json()
+        if (!res.ok) return { error: data.error || "Playbook execution failed" }
+        return { reply: data.reply }
+      } catch (err: any) {
+        return { error: err?.message || "Network error running playbook" }
+      }
+    },
+    [playbooks, messages]
+  )
+
   const runFrom = useCallback(
     async (opts?: { startNodeId?: string; initialPortId?: string; userInput?: string }) => {
       setStatus("running")
@@ -83,6 +126,7 @@ export default function VfRunDrawer({
           onMessage: (m) => setMessages((prev) => [...prev, m]),
           onLog: (l) => setLogs((prev) => [...prev, l]),
           onCallAI: callAI,
+          onRunPlaybook: runPlaybook,
           onLoadWorkflow: loadVfWorkflow,
         },
       })

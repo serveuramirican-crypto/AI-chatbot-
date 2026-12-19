@@ -171,6 +171,11 @@ export interface VfNodeData {
   // Agentic (Playbook / Crew)
   playbookId?: string
   agentId?: string
+  crewRootPlaybookId?: string
+  crewSubPlaybookIds?: string[]
+  crewExitConditions?: VfPlaybookExitCondition[]
+  crewTalksFirst?: boolean
+  crewListenForOtherTriggers?: boolean
 }
 
 export interface VfNode {
@@ -193,6 +198,35 @@ export interface VfStickyNote {
   text: string
   position: { x: number; y: number }
   color: "yellow" | "blue" | "green" | "pink"
+}
+
+export type VfModelProvider = "openai" | "openrouter"
+
+export interface VfPlaybookExitCondition {
+  id: string
+  description: string
+}
+
+export interface VfPlaybook {
+  id: string
+  name: string
+  trigger: string
+  instructions: string
+  provider: VfModelProvider
+  model: string
+  customModel?: string
+  apiKey?: string
+  tools: string[]
+  systemTools: {
+    knowledge_base: boolean
+    buttons: boolean
+    cards: boolean
+    carousels: boolean
+    web_search: boolean
+    end: boolean
+  }
+  exitConditions: VfPlaybookExitCondition[]
+  updated_at: string
 }
 
 export interface VfWorkflowMeta {

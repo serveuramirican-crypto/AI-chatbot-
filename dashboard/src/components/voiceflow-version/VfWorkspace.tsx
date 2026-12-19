@@ -22,10 +22,15 @@ import type {
   VfEdge,
   VfNode,
   VfNodeType,
+  VfPlaybook,
   VfStickyNote,
   VfWorkflow,
   VfWorkflowMeta,
 } from "@/types/voiceflow"
+import {
+  createBlankPlaybook,
+  listVfPlaybooks,
+} from "@/lib/voiceflow/vfPlaybookStore"
 import {
   createDefaultStartNode,
   createVfWorkflow,
@@ -46,6 +51,7 @@ import VfConfigPanel from "./VfConfigPanel"
 import VfRunDrawer from "./VfRunDrawer"
 import VfPublishModal from "./VfPublishModal"
 import VfConnectorMenu from "./VfConnectorMenu"
+import VfPlaybookModal from "./VfPlaybookModal"
 import { supabase } from "@/lib/supabase"
 
 const DEFAULT_LABELS: Record<VfNodeType, string> = {
@@ -144,6 +150,11 @@ export default function VfWorkspace() {
   // Workflows list & active workflow
   const [workflows, setWorkflows] = useState<VfWorkflowMeta[]>([])
   const [activeWorkflow, setActiveWorkflow] = useState<VfWorkflow | null>(null)
+  const [playbooks, setPlaybooks] = useState<VfPlaybook[]>([])
+  const [editingPlaybook, setEditingPlaybook] = useState<{
+    pb: VfPlaybook
+    targetNodeId?: string
+  } | null>(null)
   const [loading, setLoading] = useState(true)
   const [saveStatus, setSaveStatus] = useState<"saved" | "saving" | "dirty" | "error">("saved")
 
@@ -248,13 +259,19 @@ export default function VfWorkspace() {
         )
       }
 
-      // Fetch shared workflow_variables from Supabase
+      // Fetch shared workflow_variables & Voiceflow playbooks from Supabase
       try {
-        const { data } = await supabase.from("workflow_variables").select("name")
-        if (data && data.length > 0 && !cancelled) {
-          setAvailableVariables((prev) =>
-            Array.from(new Set([...prev, ...data.map((r: any) => r.name)]))
-          )
+        const [{ data }, pbList] = await Promise.all([
+          supabase.from("workflow_variables").select("name"),
+          listVfPlaybooks(),
+        ])
+        if (!cancelled) {
+          setPlaybooks(pbList)
+          if (data && data.length > 0) {
+            setAvailableVariables((prev) =>
+              Array.from(new Set([...prev, ...data.map((r: any) => r.name)]))
+            )
+          }
         }
       } catch {}
 
@@ -768,6 +785,44 @@ export default function VfWorkspace() {
     }, 120)
   }
 
+  const handleOpenPlaybookModal = (playbookId?: string, nodeId?: string) => {
+    const existing = playbookId ? playbooks.find((p) => p.id === playbookId) : undefined
+    const pb = existing ?? createBlankPlaybook()
+    setEditingPlaybook({ pb, targetNodeId: nodeId })
+  }
+
+  const handlePlaybookSaved = (updated: VfPlaybook) => {
+    setPlaybooks((prev) => {
+      const exists = prev.some((p) => p.id === updated.id)
+      return exists ? prev.map((p) => (p.id === updated.id ? updated : p)) : [updated, ...prev]
+    })
+    if (editingPlaybook?.targetNodeId) {
+      const targetId = editingPlaybook.targetNodeId
+      setActiveWorkflow((prev) =>
+        prev
+          ? {
+              ...prev,
+              nodes: prev.nodes.map((n) =>
+                n.id === targetId && n.type === "playbook"
+                  ? {
+                      ...n,
+                      data: {
+                        ...n.data,
+                        playbookId: updated.id,
+                        exitConditions: updated.exitConditions.map((ec) => ({
+                          id: ec.id,
+                          label: ec.description,
+                        })),
+                      },
+                    }
+                  : n
+              ),
+            }
+          : prev
+      )
+    }
+  }
+
   const selectedNode = activeWorkflow?.nodes.find((n) => n.id === selectedNodeId) ?? null
 
   if (loading) {
@@ -1004,6 +1059,8 @@ export default function VfWorkspace() {
                   isSelected={node.id === selectedNodeId}
                   selectedSubStep={node.id === selectedNodeId ? selectedSubStep : null}
                   isMergeTarget={node.id === mergeTargetNodeId}
+                  playbooks={playbooks}
+                  onOpenPlaybookModal={handleOpenPlaybookModal}
                   onMouseDownNode={handleMouseDownNode}
                   onSelectNode={(id, subStep) => {
                     setSelectedNodeId(id)
@@ -1192,6 +1249,7 @@ export default function VfWorkspace() {
           workflowName={activeWorkflow.name}
           nodes={activeWorkflow.nodes}
           edges={activeWorkflow.edges}
+          playbooks={playbooks}
           onClose={() => setIsRunOpen(false)}
         />
       ) : selectedNode && activeWorkflow ? (
@@ -1203,6 +1261,7 @@ export default function VfWorkspace() {
           onRenameWorkflow={(name) => handleRenameWorkflow(activeWorkflow.id, name)}
           availableVariables={availableVariables}
           workflows={workflows}
+          playbooks={playbooks}
           currentWorkflowId={activeWorkflow.id}
           onUpdateNode={(nodeId, updater) =>
             setActiveWorkflow((prev) =>
@@ -1215,8 +1274,18 @@ export default function VfWorkspace() {
           onDeleteNode={handleDeleteNode}
           onClose={() => setSelectedNodeId(null)}
           onCreateSubWorkflow={handleCreateWorkflow}
+          onOpenPlaybookModal={handleOpenPlaybookModal}
         />
       ) : null}
+
+      {/* Playbook Full Editor Modal */}
+      {editingPlaybook && (
+        <VfPlaybookModal
+          playbook={editingPlaybook.pb}
+          onSaved={handlePlaybookSaved}
+          onClose={() => setEditingPlaybook(null)}
+        />
+      )}
 
       {/* Publish Modal */}
       {isPublishOpen && activeWorkflow && (
