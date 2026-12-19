@@ -11,6 +11,7 @@ import {
   AlertCircle,
   Upload,
   Link2,
+  Pencil,
 } from "lucide-react"
 import type { ConditionOperator } from "@/types/graphNode"
 import type {
@@ -66,6 +67,7 @@ interface VfConfigPanelProps {
   onClose: () => void
   onCreateSubWorkflow?: () => void
   onOpenPlaybookModal?: (playbookId?: string, nodeId?: string) => void
+  onRenamePlaybook?: (playbookId: string, name: string) => void
 }
 
 const uid = () => `${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`
@@ -86,6 +88,7 @@ export default function VfConfigPanel({
   onClose,
   onCreateSubWorkflow,
   onOpenPlaybookModal,
+  onRenamePlaybook,
 }: VfConfigPanelProps) {
   const [menuOpen, setMenuOpen] = useState(false)
   const [activeCardIdx, setActiveCardIdx] = useState(0)
@@ -1494,64 +1497,95 @@ export default function VfConfigPanel({
         )}
 
         {/* PLAYBOOK (Screenshot 1) */}
-        {node.type === "playbook" && (
-          <>
-            <div>
-              <label className="block text-xs font-medium text-zinc-700 mb-1">
-                Playbook
-              </label>
-              <select
-                value={d.playbookId || ""}
-                onChange={(e) => {
-                  const selectedId = e.target.value
-                  const found = playbooks.find((p) => p.id === selectedId)
-                  patchData({
-                    playbookId: selectedId || undefined,
-                    exitConditions: found
-                      ? found.exitConditions.map((ec) => ({
-                          id: ec.id,
-                          label: ec.description,
-                        }))
-                      : [],
-                  })
-                }}
-                className="w-full rounded-lg border border-zinc-200 bg-white px-2.5 py-2 text-xs text-zinc-800"
-              >
-                <option value="">Select existing playbook</option>
-                {playbooks.map((pb) => (
-                  <option key={pb.id} value={pb.id}>
-                    {pb.name} ({pb.provider === "openai" ? "OpenAI" : "OpenRouter"} ·{" "}
-                    {pb.model === "custom" ? pb.customModel || "custom" : pb.model})
-                  </option>
-                ))}
-              </select>
-            </div>
+        {node.type === "playbook" && (() => {
+          const selectedPb = playbooks.find((p) => p.id === d.playbookId)
+          return (
+            <>
+              <div>
+                <div className="flex items-center justify-between mb-1">
+                  <label className="block text-xs font-medium text-zinc-700">
+                    Playbook
+                  </label>
+                  {selectedPb && (
+                    <button
+                      type="button"
+                      onClick={() => onOpenPlaybookModal?.(selectedPb.id, node.id)}
+                      className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[11px] font-medium text-blue-600 hover:bg-blue-50"
+                    >
+                      <Pencil className="h-3 w-3" />
+                      Edit
+                    </button>
+                  )}
+                </div>
+                <select
+                  value={d.playbookId || ""}
+                  onChange={(e) => {
+                    const selectedId = e.target.value
+                    const found = playbooks.find((p) => p.id === selectedId)
+                    patchData({
+                      playbookId: selectedId || undefined,
+                      exitConditions: found
+                        ? found.exitConditions.map((ec) => ({
+                            id: ec.id,
+                            label: ec.description,
+                          }))
+                        : [],
+                    })
+                  }}
+                  className="w-full rounded-lg border border-zinc-200 bg-white px-2.5 py-2 text-xs text-zinc-800"
+                >
+                  <option value="">Select existing playbook</option>
+                  {playbooks.map((pb) => (
+                    <option key={pb.id} value={pb.id}>
+                      {pb.name} ({pb.provider === "openai" ? "OpenAI" : "OpenRouter"} ·{" "}
+                      {pb.model === "custom" ? pb.customModel || "custom" : pb.model})
+                    </option>
+                  ))}
+                </select>
+              </div>
 
-            {d.playbookId && (
+              {selectedPb && (
+                <>
+                  <div>
+                    <label className="block text-xs font-medium text-zinc-700 mb-1">
+                      Playbook name
+                    </label>
+                    <input
+                      type="text"
+                      value={selectedPb.name}
+                      onChange={(e) => onRenamePlaybook?.(selectedPb.id, e.target.value)}
+                      placeholder="Enter playbook name"
+                      className="w-full rounded-lg border border-zinc-200 bg-white px-2.5 py-2 text-xs text-zinc-800 focus:border-blue-500 focus:outline-none"
+                    />
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={() => onOpenPlaybookModal?.(selectedPb.id, node.id)}
+                    className="flex w-full items-center justify-center gap-1.5 rounded-lg border border-zinc-200 bg-zinc-50 py-2 text-xs font-medium text-zinc-800 hover:bg-zinc-100 transition"
+                  >
+                    <Pencil className="h-3.5 w-3.5" />
+                    Edit Playbook &amp; Model Settings
+                  </button>
+                </>
+              )}
+
+              <div className="flex items-center gap-2 text-[11px] text-zinc-400">
+                <div className="h-px flex-1 bg-zinc-200" />
+                <span>Or</span>
+                <div className="h-px flex-1 bg-zinc-200" />
+              </div>
+
               <button
                 type="button"
-                onClick={() => onOpenPlaybookModal?.(d.playbookId, node.id)}
-                className="w-full rounded-lg border border-zinc-200 bg-zinc-50 py-2 text-xs font-medium text-zinc-800 hover:bg-zinc-100 transition"
+                onClick={() => onOpenPlaybookModal?.(undefined, node.id)}
+                className="w-full rounded-lg bg-[#2563EB] py-2 text-xs font-semibold text-white hover:bg-[#1D4ED8] transition"
               >
-                Open Playbook Editor &amp; Model Settings
+                New playbook
               </button>
-            )}
-
-            <div className="flex items-center gap-2 text-[11px] text-zinc-400">
-              <div className="h-px flex-1 bg-zinc-200" />
-              <span>Or</span>
-              <div className="h-px flex-1 bg-zinc-200" />
-            </div>
-
-            <button
-              type="button"
-              onClick={() => onOpenPlaybookModal?.(undefined, node.id)}
-              className="w-full rounded-lg bg-[#2563EB] py-2 text-xs font-semibold text-white hover:bg-[#1D4ED8] transition"
-            >
-              New playbook
-            </button>
-          </>
-        )}
+            </>
+          )
+        })()}
 
         {/* CREW (Screenshot 3 + Voiceflow Crew Docs) */}
         {node.type === "crew" && (

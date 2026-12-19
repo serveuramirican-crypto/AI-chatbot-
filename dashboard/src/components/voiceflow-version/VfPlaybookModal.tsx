@@ -150,6 +150,7 @@ export default function VfPlaybookModal({
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           playbookId: pb.id,
+          playbookName: pb.name,
           provider: pb.provider,
           model: pb.model,
           customModel: pb.customModel,

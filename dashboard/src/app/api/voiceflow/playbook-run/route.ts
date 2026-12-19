@@ -6,6 +6,7 @@ export async function POST(req: Request) {
     const body = await req.json()
     const {
       playbookId,
+      playbookName: reqPlaybookName,
       provider: reqProvider,
       model: reqModel,
       customModel: reqCustomModel,
@@ -26,6 +27,7 @@ export async function POST(req: Request) {
     let apiKey: string = (reqApiKey || "").trim()
     let finalInstructions: string = instructions || ""
     let finalTrigger: string = trigger || ""
+    let finalName: string = reqPlaybookName || ""
 
     // Look up persisted playbook in Supabase `agents` if needed
     if (playbookId) {
@@ -36,6 +38,7 @@ export async function POST(req: Request) {
         .maybeSingle()
 
       if (row) {
+        if (!finalName && row.title) finalName = row.title
         if (!finalInstructions) finalInstructions = row.instructions || ""
         const kb = (row.knowledge_base && typeof row.knowledge_base === "object"
           ? row.knowledge_base
@@ -88,6 +91,7 @@ export async function POST(req: Request) {
         : ""
 
     const systemPrompt = [
+      finalName ? `Playbook name / role: ${finalName}` : "",
       finalTrigger ? `Trigger context: ${finalTrigger}` : "",
       finalInstructions || "You are a helpful AI assistant.",
       `Current workflow variables:\n${varSummary}`,

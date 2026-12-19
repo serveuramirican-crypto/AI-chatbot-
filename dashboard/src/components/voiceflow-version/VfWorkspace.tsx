@@ -30,6 +30,7 @@ import type {
 import {
   createBlankPlaybook,
   listVfPlaybooks,
+  saveVfPlaybook,
 } from "@/lib/voiceflow/vfPlaybookStore"
 import {
   createDefaultStartNode,
@@ -785,6 +786,17 @@ export default function VfWorkspace() {
     }, 120)
   }
 
+  const handleRenamePlaybook = (playbookId: string, name: string) => {
+    setPlaybooks((prev) => {
+      const next = prev.map((p) => (p.id === playbookId ? { ...p, name } : p))
+      const target = next.find((p) => p.id === playbookId)
+      if (target) {
+        void saveVfPlaybook(target)
+      }
+      return next
+    })
+  }
+
   const handleOpenPlaybookModal = (playbookId?: string, nodeId?: string) => {
     const existing = playbookId ? playbooks.find((p) => p.id === playbookId) : undefined
     const pb = existing ?? createBlankPlaybook()
@@ -1275,6 +1287,7 @@ export default function VfWorkspace() {
           onClose={() => setSelectedNodeId(null)}
           onCreateSubWorkflow={handleCreateWorkflow}
           onOpenPlaybookModal={handleOpenPlaybookModal}
+          onRenamePlaybook={handleRenamePlaybook}
         />
       ) : null}
 

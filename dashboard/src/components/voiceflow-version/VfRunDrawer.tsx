@@ -86,6 +86,7 @@ export default function VfRunDrawer({
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
             playbookId,
+            playbookName: pb?.name,
             provider: pb?.provider,
             model: pb?.model,
             customModel: pb?.customModel,
