@@ -16,6 +16,8 @@ export async function POST(req: Request) {
       userMessage,
       variables,
       exitConditions,
+      systemTools,
+      systemToolConfigs,
     } = body
 
     let provider: "openai" | "openrouter" =
@@ -86,14 +88,34 @@ export async function POST(req: Request) {
     const exitDesc =
       Array.isArray(exitConditions) && exitConditions.length > 0
         ? `\n\nAvailable exit conditions:\n${exitConditions
-            .map((e: any, i: number) => `${i + 1}. ${e.description || e.label}`)
+            .map((e: any, i: number) => {
+              const title = e.name?.trim() || `Exit ${i + 1}`
+              const cond = e.description?.trim() || e.label || ""
+              const req =
+                Array.isArray(e.requiredVariables) && e.requiredVariables.length > 0
+                  ? ` (Required variables: ${e.requiredVariables.join(", ")})`
+                  : ""
+              return `${i + 1}. ${title}: ${cond}${req}`
+            })
             .join("\n")}`
+        : ""
+
+    const enabledToolsDesc =
+      systemTools && typeof systemTools === "object"
+        ? Object.entries(systemTools)
+            .filter(([, enabled]) => Boolean(enabled))
+            .map(([key]) => {
+              const trig = systemToolConfigs?.[key]?.trigger
+              return trig ? `- ${key}: ${trig}` : `- ${key}`
+            })
+            .join("\n")
         : ""
 
     const systemPrompt = [
       finalName ? `Playbook name / role: ${finalName}` : "",
       finalTrigger ? `Trigger context: ${finalTrigger}` : "",
       finalInstructions || "You are a helpful AI assistant.",
+      enabledToolsDesc ? `Enabled system tools:\n${enabledToolsDesc}` : "",
       `Current workflow variables:\n${varSummary}`,
       exitDesc,
     ]

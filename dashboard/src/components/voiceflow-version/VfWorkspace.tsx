@@ -823,7 +823,7 @@ export default function VfWorkspace() {
                         playbookId: updated.id,
                         exitConditions: updated.exitConditions.map((ec) => ({
                           id: ec.id,
-                          label: ec.description,
+                          label: ec.name?.trim() || ec.description,
                         })),
                       },
                     }

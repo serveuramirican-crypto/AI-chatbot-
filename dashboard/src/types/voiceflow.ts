@@ -204,8 +204,26 @@ export type VfModelProvider = "openai" | "openrouter"
 
 export interface VfPlaybookExitCondition {
   id: string
+  name?: string
   description: string
+  requiredVariables?: string[]
+  messages?: string[]
 }
+
+export interface VfSystemToolConfig {
+  trigger: string
+  messages?: string[]
+  showSourceUrls?: boolean
+  maxChunks?: number
+}
+
+export type VfSystemToolKey =
+  | "knowledge_base"
+  | "buttons"
+  | "cards"
+  | "carousels"
+  | "web_search"
+  | "end"
 
 export interface VfPlaybook {
   id: string
@@ -217,14 +235,8 @@ export interface VfPlaybook {
   customModel?: string
   apiKey?: string
   tools: string[]
-  systemTools: {
-    knowledge_base: boolean
-    buttons: boolean
-    cards: boolean
-    carousels: boolean
-    web_search: boolean
-    end: boolean
-  }
+  systemTools: Record<VfSystemToolKey, boolean>
+  systemToolConfigs?: Partial<Record<VfSystemToolKey, VfSystemToolConfig>>
   exitConditions: VfPlaybookExitCondition[]
   updated_at: string
 }

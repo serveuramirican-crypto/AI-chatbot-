@@ -1527,7 +1527,7 @@ export default function VfConfigPanel({
                       exitConditions: found
                         ? found.exitConditions.map((ec) => ({
                             id: ec.id,
-                            label: ec.description,
+                            label: ec.name?.trim() || ec.description,
                           }))
                         : [],
                     })

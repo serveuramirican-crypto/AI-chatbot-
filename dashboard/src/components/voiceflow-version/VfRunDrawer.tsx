@@ -98,6 +98,8 @@ export default function VfRunDrawer({
             userMessage: lastUserMsg,
             variables: vars,
             exitConditions: pb?.exitConditions,
+            systemTools: pb?.systemTools,
+            systemToolConfigs: pb?.systemToolConfigs,
           }),
         })
         const data = await res.json()
