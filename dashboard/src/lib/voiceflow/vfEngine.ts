@@ -241,7 +241,11 @@ export interface VfEngineCallbacks {
   onRunPlaybook?: (
     playbookId: string,
     variables: Record<string, string>,
-    extraInstructions?: string
+    extraInstructions?: string,
+    crewOptions?: {
+      subPlaybookIds?: string[]
+      globalExitConditions?: { id: string; description: string }[]
+    }
   ) => Promise<{ reply?: string; error?: string }>
   onLoadWorkflow?: (workflowId: string) => Promise<VfWorkflow | null>
   onFetch?: typeof fetch
@@ -745,12 +749,15 @@ export async function executeVfGraph(options: {
       case "crew": {
         const rootId = d.crewRootPlaybookId
         if (rootId && callbacks?.onRunPlaybook) {
-          const subCount = d.crewSubPlaybookIds?.length ?? 0
-          const crewNote =
-            subCount > 0
-              ? `You are the Root Playbook of a Crew with ${subCount} collaborating sub-playbook(s).`
-              : undefined
-          const res = await callbacks.onRunPlaybook(rootId, variables, crewNote)
+          const res = await callbacks.onRunPlaybook(
+            rootId,
+            variables,
+            undefined,
+            {
+              subPlaybookIds: d.crewSubPlaybookIds ?? [],
+              globalExitConditions: d.crewExitConditions ?? [],
+            }
+          )
           if (res.error) {
             emitLog("error", res.error, node)
             emitMsg("system", res.error)

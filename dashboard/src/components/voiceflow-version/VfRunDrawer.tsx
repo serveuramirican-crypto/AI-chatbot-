@@ -73,9 +73,23 @@ export default function VfRunDrawer({
     async (
       playbookId: string,
       vars: Record<string, string>,
-      extraInstructions?: string
+      extraInstructions?: string,
+      crewOptions?: {
+        subPlaybookIds?: string[]
+        globalExitConditions?: { id: string; description: string }[]
+      }
     ): Promise<{ reply?: string; error?: string }> => {
       const pb = playbooks.find((p) => p.id === playbookId)
+      const subPlaybooks = (crewOptions?.subPlaybookIds ?? [])
+        .map((id) => playbooks.find((p) => p.id === id))
+        .filter(Boolean)
+        .map((sp) => ({
+          id: sp!.id,
+          name: sp!.name,
+          trigger: sp!.trigger,
+          instructions: sp!.instructions,
+        }))
+
       const lastUserMsg =
         [...messages].reverse().find((m) => m.role === "user")?.text ||
         vars.last_utterance ||
@@ -97,9 +111,12 @@ export default function VfRunDrawer({
               .join("\n\n"),
             userMessage: lastUserMsg,
             variables: vars,
-            exitConditions: pb?.exitConditions,
+            exitConditions: crewOptions
+              ? crewOptions.globalExitConditions
+              : pb?.exitConditions,
             systemTools: pb?.systemTools,
             systemToolConfigs: pb?.systemToolConfigs,
+            subPlaybooks: subPlaybooks.length > 0 ? subPlaybooks : undefined,
           }),
         })
         const data = await res.json()

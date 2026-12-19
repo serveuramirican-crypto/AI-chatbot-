@@ -18,6 +18,7 @@ export async function POST(req: Request) {
       exitConditions,
       systemTools,
       systemToolConfigs,
+      subPlaybooks,
     } = body
 
     let provider: "openai" | "openrouter" =
@@ -111,10 +112,25 @@ export async function POST(req: Request) {
             .join("\n")
         : ""
 
+    const crewSection =
+      Array.isArray(subPlaybooks) && subPlaybooks.length > 0
+        ? [
+            "### CREW ORCHESTRATION MODE",
+            `You are the Root Playbook ("${finalName || "Root"}").`,
+            "If the user's message matches a Sub-Playbook's Trigger below, seamlessly adopt that Sub-Playbook's instructions to respond. Otherwise, handle the conversation with the Root Playbook's instructions.",
+            "Available Sub-Playbooks:",
+            ...subPlaybooks.map(
+              (sp: any, i: number) =>
+                `${i + 1}. Name: "${sp.name}"\n   Trigger (use when): ${sp.trigger || "(general)"}\n   Instructions: ${sp.instructions || "(none)"}`
+            ),
+          ].join("\n")
+        : ""
+
     const systemPrompt = [
       finalName ? `Playbook name / role: ${finalName}` : "",
       finalTrigger ? `Trigger context: ${finalTrigger}` : "",
       finalInstructions || "You are a helpful AI assistant.",
+      crewSection,
       enabledToolsDesc ? `Enabled system tools:\n${enabledToolsDesc}` : "",
       `Current workflow variables:\n${varSummary}`,
       exitDesc,
