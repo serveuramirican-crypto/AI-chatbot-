@@ -140,21 +140,36 @@ function defaultLogger(entry: ShopifyApiLogEntry) {
   console.info("[shopify-api]", JSON.stringify(entry))
 }
 
+function normalizeGraphQLErrors(
+  errors: unknown
+): ShopifyGraphQLErrorItem[] {
+  if (Array.isArray(errors)) return errors
+  if (typeof errors === "string" && errors.trim()) {
+    return [{ message: errors }]
+  }
+  if (errors && typeof errors === "object") {
+    return [{ message: JSON.stringify(errors) }]
+  }
+  return []
+}
+
 function isThrottledGraphQLError(errors?: ShopifyGraphQLErrorItem[]): boolean {
-  if (!errors || errors.length === 0) return false
-  return errors.some(
+  const list = normalizeGraphQLErrors(errors)
+  if (list.length === 0) return false
+  return list.some(
     (e) =>
       e.extensions?.code === "THROTTLED" ||
-      e.message.toLowerCase().includes("throttled")
+      String(e.message ?? "").toLowerCase().includes("throttled")
   )
 }
 
 function isMissingScopeError(errors?: ShopifyGraphQLErrorItem[]): boolean {
-  if (!errors || errors.length === 0) return false
-  return errors.some(
+  const list = normalizeGraphQLErrors(errors)
+  if (list.length === 0) return false
+  return list.some(
     (e) =>
       e.extensions?.code === "ACCESS_DENIED" ||
-      e.message.toLowerCase().includes("access denied")
+      String(e.message ?? "").toLowerCase().includes("access denied")
   )
 }
 
@@ -292,6 +307,8 @@ async function executeShopifyGraphQL<T>(
       continue
     }
 
+    const normalizedErrors = normalizeGraphQLErrors(parsed?.errors)
+
     if (isRateLimited) {
       log({
         api,
@@ -309,9 +326,9 @@ async function executeShopifyGraphQL<T>(
         ok: false,
         status: res.status || 429,
         data: null,
-        errors: parsed?.errors,
+        errors: normalizedErrors,
         error:
-          parsed?.errors?.map((e) => e.message).join("; ") ||
+          normalizedErrors.map((e) => e.message).join("; ") ||
           "Shopify API rate limit exceeded",
         errorCode: "RATE_LIMITED",
         retryAttempts: attempt,
@@ -335,17 +352,17 @@ async function executeShopifyGraphQL<T>(
         ok: false,
         status: res.status,
         data: null,
-        errors: parsed?.errors,
+        errors: normalizedErrors,
         error:
-          parsed?.errors?.map((e) => e.message).join("; ") ||
+          normalizedErrors.map((e) => e.message).join("; ") ||
           `Shopify authentication failed (${res.status})`,
         errorCode: "AUTH_FAILED",
         retryAttempts: attempt,
       }
     }
 
-    if (!res.ok || (parsed?.errors && parsed.errors.length > 0)) {
-      const code: ShopifyErrorCode = isMissingScopeError(parsed?.errors)
+    if (!res.ok || normalizedErrors.length > 0) {
+      const code: ShopifyErrorCode = isMissingScopeError(normalizedErrors)
         ? "MISSING_SCOPE"
         : "GRAPHQL_ERROR"
       log({
@@ -364,9 +381,9 @@ async function executeShopifyGraphQL<T>(
         ok: false,
         status: res.status,
         data: parsed?.data ?? null,
-        errors: parsed?.errors,
+        errors: normalizedErrors,
         error:
-          parsed?.errors?.map((e) => e.message).join("; ") ||
+          normalizedErrors.map((e) => e.message).join("; ") ||
           `Shopify GraphQL HTTP ${res.status}`,
         errorCode: code,
         retryAttempts: attempt,
