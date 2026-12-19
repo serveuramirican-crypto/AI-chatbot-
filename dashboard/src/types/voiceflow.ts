@@ -1,0 +1,228 @@
+import type { ConditionOperator } from "./graphNode"
+
+export type VfNodeCategory = "scripted" | "agentic" | "tools" | "logic"
+
+export type VfNodeType =
+  | "start"
+  // Scripted
+  | "message"
+  | "cards"
+  | "carousel"
+  | "buttons"
+  | "listen"
+  // Agentic
+  | "playbook"
+  | "crew"
+  // Tools
+  | "api"
+  | "function"
+  | "integration"
+  | "mcp"
+  // Logic
+  | "set"
+  | "condition"
+  | "operator"
+  | "code"
+  | "workflow"
+  | "handoff"
+  | "end"
+
+export interface VfPort {
+  id: string
+  label: string
+  kind?: "default" | "button" | "path" | "else" | "no_match" | "no_reply" | "failure" | "exit"
+}
+
+export interface VfCardButton {
+  id: string
+  label: string
+  action?: "path" | "url"
+  url?: string
+}
+
+export interface VfCardItem {
+  id: string
+  title: string
+  description: string
+  imageUrl: string
+  imageSourceType: "upload" | "link"
+  buttons: VfCardButton[]
+}
+
+export interface VfConditionRule {
+  id: string
+  variable: string
+  operator: ConditionOperator
+  value: string
+}
+
+export interface VfConditionPath {
+  id: string
+  label: string
+  logic: "AND" | "OR"
+  rules: VfConditionRule[]
+}
+
+export interface VfSetAssignment {
+  id: string
+  variable: string
+  mode: "value" | "expression" | "prompt"
+  value: string
+}
+
+export interface VfPropertyAssignment {
+  id: string
+  property: string
+  value: string
+}
+
+export interface VfCodePath {
+  id: string
+  label: string
+}
+
+export interface VfHeaderPair {
+  id: string
+  key: string
+  value: string
+}
+
+export interface VfNodeData {
+  // Start
+  triggerDescription?: string
+  events?: string[]
+
+  // Message
+  messageMode?: "scripted" | "prompt"
+  text?: string
+  variants?: string[]
+  promptText?: string
+  waitForUserInput?: boolean
+
+  // Cards / Carousel
+  cards?: VfCardItem[]
+  noMatchEnabled?: boolean
+  noReplyEnabled?: boolean
+
+  // Buttons
+  buttons?: VfCardButton[]
+  listenForOtherTriggers?: boolean
+
+  // Listen
+  saveVariable?: string
+
+  // API
+  apiName?: string
+  apiMethod?: "GET" | "POST" | "PUT" | "PATCH" | "DELETE"
+  apiUrl?: string
+  apiHeaders?: VfHeaderPair[]
+  apiBody?: string
+  apiResponseVariable?: string
+
+  // Function
+  functionName?: string
+  functionCode?: string
+  functionOutputVariable?: string
+
+  // Integration
+  integrationProvider?: string
+  integrationAction?: string
+  integrationConfig?: Record<string, string>
+
+  // MCP
+  mcpServerUrl?: string
+  mcpToolName?: string
+  mcpArgsJson?: string
+  mcpOutputVariable?: string
+
+  // Set
+  assignments?: VfSetAssignment[]
+  propertyAssignments?: VfPropertyAssignment[]
+
+  // Condition
+  paths?: VfConditionPath[]
+
+  // Operator
+  operatorPrompt?: string
+  operatorTools?: string[]
+  exitConditions?: { id: string; label: string }[]
+
+  // Code
+  code?: string
+  codePaths?: VfCodePath[]
+  failurePathEnabled?: boolean
+
+  // Workflow
+  targetWorkflowId?: string
+
+  // Handoff
+  handoffProvider?: string
+  handoffMessage?: string
+
+  // End
+  endMessageEnabled?: boolean
+  endMessage?: string
+
+  // Agentic (Playbook / Crew)
+  playbookId?: string
+  agentId?: string
+}
+
+export interface VfNode {
+  id: string
+  type: VfNodeType
+  label: string
+  position: { x: number; y: number }
+  data: VfNodeData
+}
+
+export interface VfEdge {
+  id: string
+  source: string
+  sourcePortId: string
+  target: string
+}
+
+export interface VfStickyNote {
+  id: string
+  text: string
+  position: { x: number; y: number }
+  color: "yellow" | "blue" | "green" | "pink"
+}
+
+export interface VfWorkflowMeta {
+  id: string
+  name: string
+  updated_at: string
+  isPublished?: boolean
+  published_at?: string | null
+}
+
+export interface VfWorkflow {
+  id: string
+  name: string
+  nodes: VfNode[]
+  edges: VfEdge[]
+  notes?: VfStickyNote[]
+  startNodePos: { x: number; y: number }
+  updated_at: string
+}
+
+export interface VfExecutionLog {
+  id: string
+  time: string
+  level: "info" | "warn" | "error" | "step"
+  nodeId?: string
+  nodeLabel?: string
+  message: string
+}
+
+export interface VfRunMessage {
+  id: string
+  role: "bot" | "user" | "system"
+  text: string
+  buttons?: VfCardButton[]
+  cards?: VfCardItem[]
+  isCarousel?: boolean
+  chosenButtonId?: string
+}

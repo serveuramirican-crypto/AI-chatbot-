@@ -1,0 +1,437 @@
+"use client"
+
+import React, { useState, useEffect, useRef, useCallback } from "react"
+import {
+  X,
+  RotateCcw,
+  Bug,
+  Send,
+  Play,
+  AlertTriangle,
+  CheckCircle2,
+} from "lucide-react"
+import type {
+  VfCardButton,
+  VfEdge,
+  VfExecutionLog,
+  VfNode,
+  VfRunMessage,
+} from "@/types/voiceflow"
+import { executeVfGraph, type VfStepAwait } from "@/lib/voiceflow/vfEngine"
+import { loadVfWorkflow } from "@/lib/voiceflow/vfWorkflowStore"
+import { GraphGuardTracker } from "@/lib/graphEngine"
+
+interface VfRunDrawerProps {
+  workflowName: string
+  nodes: VfNode[]
+  edges: VfEdge[]
+  onClose: () => void
+}
+
+export default function VfRunDrawer({
+  workflowName,
+  nodes,
+  edges,
+  onClose,
+}: VfRunDrawerProps) {
+  const [messages, setMessages] = useState<VfRunMessage[]>([])
+  const [logs, setLogs] = useState<VfExecutionLog[]>([])
+  const [variables, setVariables] = useState<Record<string, string>>({})
+  const [status, setStatus] = useState<"idle" | "running" | "waiting" | "completed" | "error" | "stopped">("idle")
+  const [awaiting, setAwaiting] = useState<VfStepAwait | null>(null)
+  const [input, setInput] = useState("")
+  const [showDebugger, setShowDebugger] = useState(false)
+  const [errorMsg, setErrorMsg] = useState<string | null>(null)
+
+  const guardRef = useRef<GraphGuardTracker>(new GraphGuardTracker())
+  const varsRef = useRef<Record<string, string>>({})
+  const chatEndRef = useRef<HTMLDivElement>(null)
+
+  useEffect(() => {
+    chatEndRef.current?.scrollIntoView({ behavior: "smooth" })
+  }, [messages, logs])
+
+  const callAI = useCallback(async (prompt: string, vars: Record<string, string>) => {
+    try {
+      const res = await fetch("/api/chat/prompt", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ prompt, variables: vars }),
+      })
+      if (res.ok) {
+        const data = await res.json()
+        return data.reply || data.text || prompt
+      }
+    } catch {}
+    return `[AI Prompt]: ${prompt}`
+  }, [])
+
+  const runFrom = useCallback(
+    async (opts?: { startNodeId?: string; initialPortId?: string; userInput?: string }) => {
+      setStatus("running")
+      setErrorMsg(null)
+
+      const res = await executeVfGraph({
+        nodes,
+        edges,
+        variables: varsRef.current,
+        startNodeId: opts?.startNodeId,
+        initialPortId: opts?.initialPortId,
+        userInput: opts?.userInput,
+        guard: guardRef.current,
+        callbacks: {
+          onMessage: (m) => setMessages((prev) => [...prev, m]),
+          onLog: (l) => setLogs((prev) => [...prev, l]),
+          onCallAI: callAI,
+          onLoadWorkflow: loadVfWorkflow,
+        },
+      })
+
+      varsRef.current = { ...res.variables }
+      setVariables({ ...res.variables })
+
+      if (res.status === "waiting" && res.awaiting) {
+        setAwaiting(res.awaiting)
+        setStatus("waiting")
+      } else if (res.status === "error" || res.status === "stopped") {
+        setAwaiting(null)
+        setStatus(res.status)
+        setErrorMsg(res.errorMessage || "Execution stopped.")
+      } else {
+        setAwaiting(null)
+        setStatus("completed")
+      }
+    },
+    [nodes, edges, callAI]
+  )
+
+  const startNewChat = useCallback(() => {
+    guardRef.current = new GraphGuardTracker()
+    varsRef.current = {}
+    setMessages([])
+    setLogs([])
+    setVariables({})
+    setAwaiting(null)
+    setErrorMsg(null)
+    runFrom()
+  }, [runFrom])
+
+  useEffect(() => {
+    startNewChat()
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
+
+  const handleSendText = (e: React.FormEvent) => {
+    e.preventDefault()
+    const trimmed = input.trim()
+    if (!trimmed || status !== "waiting" || !awaiting) return
+
+    setMessages((prev) => [
+      ...prev,
+      { id: `${Date.now()}_u`, role: "user", text: trimmed },
+    ])
+    setInput("")
+
+    if (awaiting.mode === "text") {
+      if (awaiting.saveVariable) {
+        varsRef.current[awaiting.saveVariable] = trimmed
+      }
+      runFrom({
+        startNodeId: awaiting.nodeId,
+        initialPortId: "default",
+        userInput: trimmed,
+      })
+    } else if (awaiting.mode === "buttons") {
+      const matched = awaiting.buttons?.find(
+        (b) => b.label.toLowerCase() === trimmed.toLowerCase()
+      )
+      if (matched) {
+        runFrom({
+          startNodeId: awaiting.nodeId,
+          initialPortId: `btn:${matched.id}`,
+          userInput: trimmed,
+        })
+      } else if (awaiting.noMatchSupported) {
+        runFrom({
+          startNodeId: awaiting.nodeId,
+          initialPortId: "no_match",
+          userInput: trimmed,
+        })
+      }
+    }
+  }
+
+  const handleButtonClick = (msgId: string, btn: VfCardButton) => {
+    if (status !== "waiting" || !awaiting) return
+    setMessages((prev) =>
+      prev
+        .map((m) => (m.id === msgId ? { ...m, chosenButtonId: btn.id } : m))
+        .concat({ id: `${Date.now()}_ub`, role: "user", text: btn.label })
+    )
+    runFrom({
+      startNodeId: awaiting.nodeId,
+      initialPortId: `btn:${btn.id}`,
+      userInput: btn.label,
+    })
+  }
+
+  return (
+    <aside className="flex h-full w-96 shrink-0 flex-col border-l border-zinc-200 bg-white shadow-xl z-20">
+      {/* Header */}
+      <div className="flex items-center justify-between border-b border-zinc-200 px-4 py-3">
+        <div className="flex items-center gap-2 min-w-0">
+          <span className="text-sm font-semibold text-zinc-900">Run</span>
+          <span className="truncate text-xs text-zinc-500">· {workflowName}</span>
+        </div>
+        <div className="flex items-center gap-1">
+          <button
+            type="button"
+            onClick={() => setShowDebugger((s) => !s)}
+            title="Toggle debugger logs & variables"
+            className={`rounded-md p-1.5 transition ${
+              showDebugger
+                ? "bg-blue-50 text-blue-600"
+                : "text-zinc-500 hover:bg-zinc-100 hover:text-zinc-800"
+            }`}
+          >
+            <Bug className="h-4 w-4" />
+          </button>
+          <button
+            type="button"
+            onClick={startNewChat}
+            title="Reset & restart"
+            className="rounded-md p-1.5 text-zinc-500 hover:bg-zinc-100 hover:text-zinc-800"
+          >
+            <RotateCcw className="h-4 w-4" />
+          </button>
+          <button
+            type="button"
+            onClick={onClose}
+            className="rounded-md p-1.5 text-zinc-500 hover:bg-zinc-100 hover:text-zinc-800"
+          >
+            <X className="h-4 w-4" />
+          </button>
+        </div>
+      </div>
+
+      {/* Status bar */}
+      <div className="flex items-center justify-between border-b border-zinc-100 bg-zinc-50 px-4 py-1.5 text-[11px]">
+        <span className="font-medium text-zinc-600">
+          Status:{" "}
+          <span
+            className={
+              status === "error" || status === "stopped"
+                ? "text-red-600 font-semibold"
+                : status === "completed"
+                ? "text-emerald-600 font-semibold"
+                : "text-blue-600 font-semibold"
+            }
+          >
+            {status === "running"
+              ? "Running..."
+              : status === "waiting"
+              ? "Waiting for input"
+              : status === "completed"
+              ? "Chat has ended"
+              : status === "stopped"
+              ? "Stopped by guard"
+              : status === "error"
+              ? "Error"
+              : "Idle"}
+          </span>
+        </span>
+        <span className="text-zinc-400">{logs.length} log(s)</span>
+      </div>
+
+      {/* Main area: Chat or Debugger */}
+      {showDebugger ? (
+        <div className="flex-1 overflow-y-auto p-3 space-y-4 bg-zinc-950 text-zinc-200 font-mono text-[11px]">
+          <div>
+            <div className="text-zinc-400 uppercase text-[10px] font-semibold mb-1.5">
+              Variables
+            </div>
+            {Object.keys(variables).length === 0 ? (
+              <div className="text-zinc-500">No variables set yet.</div>
+            ) : (
+              <div className="space-y-1 rounded border border-zinc-800 bg-zinc-900 p-2">
+                {Object.entries(variables).map(([k, v]) => (
+                  <div key={k} className="flex justify-between gap-2">
+                    <span className="text-blue-400">{k}</span>
+                    <span className="text-emerald-300 truncate">{v}</span>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+
+          <div>
+            <div className="text-zinc-400 uppercase text-[10px] font-semibold mb-1.5">
+              Execution Trace
+            </div>
+            <div className="space-y-1.5">
+              {logs.map((l) => (
+                <div
+                  key={l.id}
+                  className={`rounded border px-2 py-1 ${
+                    l.level === "error"
+                      ? "border-red-800 bg-red-950/50 text-red-300"
+                      : l.level === "warn"
+                      ? "border-amber-800 bg-amber-950/40 text-amber-300"
+                      : "border-zinc-800 bg-zinc-900 text-zinc-300"
+                  }`}
+                >
+                  <span className="text-zinc-500 mr-1.5">[{l.time}]</span>
+                  <span>{l.message}</span>
+                </div>
+              ))}
+            </div>
+          </div>
+        </div>
+      ) : (
+        <div className="flex-1 overflow-y-auto p-4 space-y-3 bg-zinc-50/50">
+          {messages.length === 0 && status === "completed" && (
+            <div className="rounded-xl border border-zinc-200 bg-white p-4 text-center text-xs text-zinc-500">
+              Workflow completed with no messages. Add a Message node connected to Start to see output here.
+            </div>
+          )}
+
+          {messages.map((m) => (
+            <div
+              key={m.id}
+              className={`flex flex-col ${
+                m.role === "user"
+                  ? "items-end"
+                  : m.role === "system"
+                  ? "items-center"
+                  : "items-start"
+              }`}
+            >
+              {m.text && (
+                <div
+                  className={`max-w-[85%] rounded-2xl px-3.5 py-2 text-xs leading-relaxed ${
+                    m.role === "user"
+                      ? "bg-blue-600 text-white"
+                      : m.role === "system"
+                      ? "bg-amber-50 border border-amber-200 text-amber-800 text-center"
+                      : "bg-white border border-zinc-200 text-zinc-800 shadow-xs"
+                  }`}
+                >
+                  {m.text}
+                </div>
+              )}
+
+              {m.cards && m.cards.length > 0 && (
+                <div
+                  className={`mt-1.5 flex gap-2 w-full ${
+                    m.isCarousel ? "overflow-x-auto pb-1" : "flex-col"
+                  }`}
+                >
+                  {m.cards.map((card) => (
+                    <div
+                      key={card.id}
+                      className="min-w-[210px] rounded-xl border border-zinc-200 bg-white overflow-hidden shadow-xs"
+                    >
+                      {card.imageUrl && (
+                        // eslint-disable-next-line @next/next/no-img-element
+                        <img
+                          src={card.imageUrl}
+                          alt={card.title}
+                          className="h-28 w-full object-cover"
+                        />
+                      )}
+                      <div className="p-2.5 space-y-1">
+                        <div className="text-xs font-semibold text-zinc-900">
+                          {card.title}
+                        </div>
+                        {card.description && (
+                          <div className="text-[11px] text-zinc-500">
+                            {card.description}
+                          </div>
+                        )}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+
+              {m.buttons && m.buttons.length > 0 && (
+                <div className="mt-2 flex flex-wrap gap-1.5">
+                  {m.buttons.map((b) => {
+                    const chosen = m.chosenButtonId === b.id
+                    const locked = !!m.chosenButtonId || status !== "waiting"
+                    return (
+                      <button
+                        key={b.id}
+                        type="button"
+                        disabled={locked}
+                        onClick={() => handleButtonClick(m.id, b)}
+                        className={`rounded-full border px-3 py-1 text-xs font-medium transition ${
+                          chosen
+                            ? "border-blue-600 bg-blue-600 text-white"
+                            : locked
+                            ? "border-zinc-200 bg-zinc-100 text-zinc-400"
+                            : "border-blue-200 bg-white text-blue-600 hover:bg-blue-50"
+                        }`}
+                      >
+                        {b.label}
+                      </button>
+                    )
+                  })}
+                </div>
+              )}
+            </div>
+          ))}
+
+          {errorMsg && (
+            <div className="flex items-start gap-2 rounded-xl border border-red-200 bg-red-50 p-3 text-xs text-red-700">
+              <AlertTriangle className="h-4 w-4 shrink-0 mt-0.5" />
+              <span>{errorMsg}</span>
+            </div>
+          )}
+
+          {status === "completed" && (
+            <div className="flex items-center justify-center gap-1.5 pt-2 text-[11px] text-zinc-400">
+              <CheckCircle2 className="h-3.5 w-3.5 text-emerald-500" />
+              <span>Chat has ended</span>
+            </div>
+          )}
+          <div ref={chatEndRef} />
+        </div>
+      )}
+
+      {/* Footer Input / Start New Chat */}
+      <div className="border-t border-zinc-200 p-3 bg-white">
+        {status === "completed" || status === "error" || status === "stopped" ? (
+          <button
+            type="button"
+            onClick={startNewChat}
+            className="flex w-full items-center justify-center gap-2 rounded-lg bg-blue-600 py-2 text-xs font-semibold text-white hover:bg-blue-700 transition"
+          >
+            <Play className="h-3.5 w-3.5" />
+            Start new chat
+          </button>
+        ) : (
+          <form onSubmit={handleSendText} className="flex items-center gap-2">
+            <input
+              type="text"
+              value={input}
+              onChange={(e) => setInput(e.target.value)}
+              disabled={status !== "waiting"}
+              placeholder={
+                status === "waiting" ? "Message..." : "Running workflow..."
+              }
+              className="flex-1 rounded-lg border border-zinc-200 px-3 py-2 text-xs focus:border-blue-500 focus:outline-none disabled:bg-zinc-50"
+            />
+            <button
+              type="submit"
+              disabled={status !== "waiting" || !input.trim()}
+              className="flex h-8 w-8 items-center justify-center rounded-lg bg-blue-600 text-white hover:bg-blue-700 disabled:opacity-40 transition"
+            >
+              <Send className="h-3.5 w-3.5" />
+            </button>
+          </form>
+        )}
+      </div>
+    </aside>
+  )
+}

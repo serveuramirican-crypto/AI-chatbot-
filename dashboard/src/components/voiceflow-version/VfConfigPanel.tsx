@@ -1,0 +1,1407 @@
+"use client"
+
+import React, { useState } from "react"
+import {
+  X,
+  MoreHorizontal,
+  Plus,
+  Trash2,
+  Copy,
+  Braces,
+  AlertCircle,
+  Upload,
+  Link2,
+} from "lucide-react"
+import type { ConditionOperator } from "@/types/graphNode"
+import type {
+  VfCardButton,
+  VfCardItem,
+  VfConditionPath,
+  VfNode,
+  VfNodeData,
+  VfWorkflowMeta,
+} from "@/types/voiceflow"
+
+const OPERATORS: { value: ConditionOperator; label: string }[] = [
+  { value: "equals", label: "Equals" },
+  { value: "not_equals", label: "Not equals" },
+  { value: "contains", label: "Contains" },
+  { value: "not_contains", label: "Not contains" },
+  { value: "gt", label: ">" },
+  { value: "gte", label: ">=" },
+  { value: "lt", label: "<" },
+  { value: "lte", label: "<=" },
+  { value: "is_empty", label: "Is empty" },
+  { value: "is_not_empty", label: "Is not empty" },
+  { value: "matches_regex", label: "Matches regex" },
+]
+
+const INTEGRATION_PROVIDERS = [
+  "Zendesk",
+  "Salesforce",
+  "Shopify",
+  "Google Sheets",
+  "Gmail",
+  "Airtable",
+  "Make",
+  "Twilio",
+  "HubSpot",
+  "Kustomer",
+]
+
+interface VfConfigPanelProps {
+  node: VfNode
+  workflowName: string
+  onRenameWorkflow: (name: string) => void
+  availableVariables: string[]
+  workflows: VfWorkflowMeta[]
+  currentWorkflowId: string | null
+  onUpdateNode: (nodeId: string, updater: (prev: VfNode) => VfNode) => void
+  onDuplicateNode: (nodeId: string) => void
+  onDeleteNode: (nodeId: string) => void
+  onClose: () => void
+  onCreateSubWorkflow?: () => void
+}
+
+const uid = () => `${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`
+
+export default function VfConfigPanel({
+  node,
+  workflowName,
+  onRenameWorkflow,
+  availableVariables,
+  workflows,
+  currentWorkflowId,
+  onUpdateNode,
+  onDuplicateNode,
+  onDeleteNode,
+  onClose,
+  onCreateSubWorkflow,
+}: VfConfigPanelProps) {
+  const [menuOpen, setMenuOpen] = useState(false)
+  const [activeCardIdx, setActiveCardIdx] = useState(0)
+
+  const d = node.data ?? {}
+
+  const patchData = (partial: Partial<VfNodeData>) => {
+    onUpdateNode(node.id, (prev) => ({
+      ...prev,
+      data: { ...prev.data, ...partial },
+    }))
+  }
+
+  const renderToggle = (
+    label: string,
+    checked: boolean,
+    onChange: (next: boolean) => void
+  ) => (
+    <label className="flex items-center justify-between py-1.5 cursor-pointer">
+      <span className="text-xs font-medium text-zinc-700">{label}</span>
+      <button
+        type="button"
+        role="switch"
+        aria-checked={checked}
+        onClick={() => onChange(!checked)}
+        className={`relative inline-flex h-5 w-9 shrink-0 rounded-full transition-colors ${
+          checked ? "bg-blue-600" : "bg-zinc-200"
+        }`}
+      >
+        <span
+          className={`inline-block h-4 w-4 transform rounded-full bg-white shadow transition-transform mt-0.5 ${
+            checked ? "translate-x-4.5 ml-0.5" : "translate-x-0.5"
+          }`}
+        />
+      </button>
+    </label>
+  )
+
+  const renderVariableQuickInsert = (onInsert: (varToken: string) => void) => (
+    <div className="flex items-center gap-1 flex-wrap mt-1">
+      <span className="text-[10px] text-zinc-400 flex items-center gap-1">
+        <Braces className="h-3 w-3" /> Insert:
+      </span>
+      {availableVariables.slice(0, 5).map((v) => (
+        <button
+          key={v}
+          type="button"
+          onClick={() => onInsert(`{{${v}}}`)}
+          className="rounded bg-zinc-100 px-1.5 py-0.5 text-[10px] font-mono text-zinc-700 hover:bg-blue-50 hover:text-blue-700 transition"
+        >
+          {`{${v}}`}
+        </button>
+      ))}
+    </div>
+  )
+
+  const renderCardEditor = (
+    card: VfCardItem,
+    onChangeCard: (updated: VfCardItem) => void
+  ) => (
+    <div className="space-y-3 rounded-lg border border-zinc-200 p-3 bg-zinc-50/50">
+      {/* Image Tabs: Upload | Link */}
+      <div>
+        <div className="flex items-center gap-1 rounded-md bg-zinc-200/70 p-0.5 mb-2">
+          <button
+            type="button"
+            onClick={() => onChangeCard({ ...card, imageSourceType: "upload" })}
+            className={`flex-1 flex items-center justify-center gap-1 rounded py-1 text-[11px] font-medium transition ${
+              card.imageSourceType !== "link"
+                ? "bg-white text-zinc-900 shadow-sm"
+                : "text-zinc-600"
+            }`}
+          >
+            <Upload className="h-3 w-3" /> Upload
+          </button>
+          <button
+            type="button"
+            onClick={() => onChangeCard({ ...card, imageSourceType: "link" })}
+            className={`flex-1 flex items-center justify-center gap-1 rounded py-1 text-[11px] font-medium transition ${
+              card.imageSourceType === "link"
+                ? "bg-white text-zinc-900 shadow-sm"
+                : "text-zinc-600"
+            }`}
+          >
+            <Link2 className="h-3 w-3" /> Link
+          </button>
+        </div>
+
+        {card.imageSourceType === "link" ? (
+          <input
+            type="url"
+            value={card.imageUrl || ""}
+            onChange={(e) => onChangeCard({ ...card, imageUrl: e.target.value })}
+            placeholder="https://example.com/image.png"
+            className="w-full rounded-lg border border-zinc-200 bg-white px-2.5 py-1.5 text-xs text-zinc-800 focus:border-blue-500 focus:outline-none"
+          />
+        ) : (
+          <label className="flex flex-col items-center justify-center rounded-lg border border-dashed border-zinc-300 bg-white p-3 text-center cursor-pointer hover:border-blue-400 transition">
+            <span className="text-[11px] text-zinc-500">
+              {card.imageUrl ? "Image attached (click to replace)" : "Drop .png, .jpg or .gif here"}
+            </span>
+            <input
+              type="file"
+              accept="image/*"
+              className="hidden"
+              onChange={(e) => {
+                const file = e.target.files?.[0]
+                if (!file) return
+                const reader = new FileReader()
+                reader.onload = () => {
+                  if (typeof reader.result === "string") {
+                    onChangeCard({ ...card, imageUrl: reader.result })
+                  }
+                }
+                reader.readAsDataURL(file)
+              }}
+            />
+          </label>
+        )}
+      </div>
+
+      <div>
+        <label className="block text-[11px] font-medium text-zinc-600 mb-1">Title</label>
+        <input
+          type="text"
+          value={card.title}
+          onChange={(e) => onChangeCard({ ...card, title: e.target.value })}
+          placeholder="Untitled card"
+          className="w-full rounded-lg border border-zinc-200 bg-white px-2.5 py-1.5 text-xs text-zinc-800 focus:border-blue-500 focus:outline-none"
+        />
+      </div>
+
+      <div>
+        <label className="block text-[11px] font-medium text-zinc-600 mb-1">Description</label>
+        <textarea
+          rows={3}
+          value={card.description}
+          onChange={(e) => onChangeCard({ ...card, description: e.target.value })}
+          placeholder="Enter description"
+          className="w-full rounded-lg border border-zinc-200 bg-white px-2.5 py-1.5 text-xs text-zinc-800 focus:border-blue-500 focus:outline-none resize-none"
+        />
+      </div>
+
+      <div>
+        <div className="flex items-center justify-between mb-1">
+          <span className="text-[11px] font-medium text-zinc-600">Buttons</span>
+          <button
+            type="button"
+            onClick={() =>
+              onChangeCard({
+                ...card,
+                buttons: [...(card.buttons ?? []), { id: uid(), label: "Button" }],
+              })
+            }
+            className="flex items-center gap-0.5 rounded px-1.5 py-0.5 text-[11px] font-medium text-blue-600 hover:bg-blue-50"
+          >
+            <Plus className="h-3 w-3" /> Add
+          </button>
+        </div>
+        <div className="space-y-1.5">
+          {(card.buttons ?? []).map((btn, idx) => (
+            <div key={btn.id} className="flex items-center gap-1.5">
+              <input
+                type="text"
+                value={btn.label}
+                onChange={(e) => {
+                  const next = [...card.buttons]
+                  next[idx] = { ...btn, label: e.target.value }
+                  onChangeCard({ ...card, buttons: next })
+                }}
+                placeholder="Button label"
+                className="flex-1 rounded-md border border-zinc-200 bg-white px-2 py-1 text-xs focus:border-blue-500 focus:outline-none"
+              />
+              <button
+                type="button"
+                onClick={() =>
+                  onChangeCard({
+                    ...card,
+                    buttons: card.buttons.filter((b) => b.id !== btn.id),
+                  })
+                }
+                className="text-zinc-400 hover:text-red-500 p-1"
+              >
+                <Trash2 className="h-3.5 w-3.5" />
+              </button>
+            </div>
+          ))}
+        </div>
+      </div>
+    </div>
+  )
+
+  return (
+    <aside className="flex h-full w-96 shrink-0 flex-col border-l border-zinc-200 bg-white shadow-xl z-20">
+      {/* Header */}
+      <div className="flex items-center justify-between border-b border-zinc-200 px-4 py-3">
+        {node.type === "start" ? (
+          <span className="text-sm font-semibold text-zinc-900 truncate">{workflowName}</span>
+        ) : (
+          <input
+            type="text"
+            value={node.label}
+            onChange={(e) =>
+              onUpdateNode(node.id, (prev) => ({ ...prev, label: e.target.value }))
+            }
+            className="text-sm font-semibold text-zinc-900 bg-transparent border-b border-transparent focus:border-blue-500 focus:outline-none truncate mr-2"
+          />
+        )}
+
+        <div className="flex items-center gap-1 relative">
+          {node.type !== "start" && (
+            <>
+              <button
+                type="button"
+                onClick={() => setMenuOpen((o) => !o)}
+                className="rounded-md p-1.5 text-zinc-500 hover:bg-zinc-100 hover:text-zinc-800"
+                title="More actions"
+              >
+                <MoreHorizontal className="h-4 w-4" />
+              </button>
+              {menuOpen && (
+                <div className="absolute right-8 top-8 z-30 w-36 rounded-lg border border-zinc-200 bg-white py-1 shadow-lg">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setMenuOpen(false)
+                      onDuplicateNode(node.id)
+                    }}
+                    className="flex w-full items-center gap-2 px-3 py-1.5 text-xs text-zinc-700 hover:bg-zinc-100"
+                  >
+                    <Copy className="h-3.5 w-3.5" /> Duplicate
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setMenuOpen(false)
+                      onDeleteNode(node.id)
+                    }}
+                    className="flex w-full items-center gap-2 px-3 py-1.5 text-xs text-red-600 hover:bg-red-50"
+                  >
+                    <Trash2 className="h-3.5 w-3.5" /> Delete
+                  </button>
+                </div>
+              )}
+            </>
+          )}
+          <button
+            type="button"
+            onClick={onClose}
+            className="rounded-md p-1.5 text-zinc-500 hover:bg-zinc-100 hover:text-zinc-800"
+          >
+            <X className="h-4 w-4" />
+          </button>
+        </div>
+      </div>
+
+      {/* Body */}
+      <div className="flex-1 overflow-y-auto p-4 space-y-4">
+        {/* START */}
+        {node.type === "start" && (
+          <>
+            <div>
+              <label className="block text-xs font-medium text-zinc-700 mb-1">Name</label>
+              <input
+                type="text"
+                value={workflowName}
+                onChange={(e) => onRenameWorkflow(e.target.value)}
+                className="w-full rounded-lg border border-zinc-200 px-3 py-2 text-xs text-zinc-800 focus:border-blue-500 focus:outline-none"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-medium text-zinc-700 mb-1">Trigger</label>
+              <textarea
+                rows={4}
+                value={d.triggerDescription || ""}
+                onChange={(e) => patchData({ triggerDescription: e.target.value })}
+                placeholder="Describe when this workflow should be used…"
+                className="w-full rounded-lg border border-zinc-200 px-3 py-2 text-xs text-zinc-800 focus:border-blue-500 focus:outline-none resize-none"
+              />
+            </div>
+            <div>
+              <div className="flex items-center justify-between mb-1.5">
+                <span className="text-xs font-medium text-zinc-700">Events</span>
+                <button
+                  type="button"
+                  onClick={() =>
+                    patchData({ events: [...(d.events ?? []), "custom_event"] })
+                  }
+                  className="flex items-center gap-1 rounded px-2 py-0.5 text-xs font-medium text-blue-600 hover:bg-blue-50"
+                >
+                  <Plus className="h-3.5 w-3.5" /> Add
+                </button>
+              </div>
+              {(d.events ?? []).length === 0 ? (
+                <p className="rounded-lg bg-zinc-50 border border-zinc-200 p-3 text-xs text-zinc-500">
+                  No events configured. Add an event trigger if this workflow responds to external events.
+                </p>
+              ) : (
+                <div className="space-y-1.5">
+                  {(d.events ?? []).map((ev, idx) => (
+                    <div key={idx} className="flex items-center gap-1.5">
+                      <input
+                        type="text"
+                        value={ev}
+                        onChange={(e) => {
+                          const next = [...(d.events ?? [])]
+                          next[idx] = e.target.value
+                          patchData({ events: next })
+                        }}
+                        className="flex-1 rounded-md border border-zinc-200 px-2.5 py-1.5 text-xs"
+                      />
+                      <button
+                        type="button"
+                        onClick={() =>
+                          patchData({
+                            events: (d.events ?? []).filter((_, i) => i !== idx),
+                          })
+                        }
+                        className="text-zinc-400 hover:text-red-500 p-1"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          </>
+        )}
+
+        {/* MESSAGE */}
+        {node.type === "message" && (
+          <>
+            <div className="flex rounded-lg bg-zinc-100 p-1">
+              {(["scripted", "prompt"] as const).map((mode) => (
+                <button
+                  key={mode}
+                  type="button"
+                  onClick={() => patchData({ messageMode: mode })}
+                  className={`flex-1 rounded-md py-1.5 text-xs font-medium capitalize transition ${
+                    (d.messageMode ?? "scripted") === mode
+                      ? "bg-white text-zinc-900 shadow-sm"
+                      : "text-zinc-600 hover:text-zinc-900"
+                  }`}
+                >
+                  {mode}
+                </button>
+              ))}
+            </div>
+
+            {(d.messageMode ?? "scripted") === "scripted" ? (
+              <>
+                <div>
+                  <label className="block text-xs font-medium text-zinc-700 mb-1">
+                    Message
+                  </label>
+                  <textarea
+                    rows={4}
+                    value={d.text || ""}
+                    onChange={(e) => patchData({ text: e.target.value })}
+                    placeholder="Enter message"
+                    className="w-full rounded-lg border border-zinc-200 px-3 py-2 text-xs text-zinc-800 focus:border-blue-500 focus:outline-none"
+                  />
+                  {renderVariableQuickInsert((tok) =>
+                    patchData({ text: `${d.text || ""}${tok}` })
+                  )}
+                </div>
+
+                <div>
+                  <div className="flex items-center justify-between mb-1">
+                    <span className="text-xs font-medium text-zinc-700">Variants</span>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        patchData({ variants: [...(d.variants ?? []), ""] })
+                      }
+                      className="flex items-center gap-0.5 rounded px-1.5 py-0.5 text-xs font-medium text-blue-600 hover:bg-blue-50"
+                    >
+                      <Plus className="h-3.5 w-3.5" /> Add
+                    </button>
+                  </div>
+                  <div className="space-y-2">
+                    {(d.variants ?? []).map((v, idx) => (
+                      <div key={idx} className="flex items-start gap-1.5">
+                        <textarea
+                          rows={2}
+                          value={v}
+                          onChange={(e) => {
+                            const next = [...(d.variants ?? [])]
+                            next[idx] = e.target.value
+                            patchData({ variants: next })
+                          }}
+                          placeholder={`Variant ${idx + 1}`}
+                          className="flex-1 rounded-md border border-zinc-200 px-2.5 py-1.5 text-xs"
+                        />
+                        <button
+                          type="button"
+                          onClick={() =>
+                            patchData({
+                              variants: (d.variants ?? []).filter((_, i) => i !== idx),
+                            })
+                          }
+                          className="text-zinc-400 hover:text-red-500 p-1"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              </>
+            ) : (
+              <div>
+                <label className="block text-xs font-medium text-zinc-700 mb-1">
+                  Prompt
+                </label>
+                <textarea
+                  rows={5}
+                  value={d.promptText || ""}
+                  onChange={(e) => patchData({ promptText: e.target.value })}
+                  placeholder="Enter prompt"
+                  className="w-full rounded-lg border border-zinc-200 px-3 py-2 text-xs text-zinc-800 focus:border-blue-500 focus:outline-none"
+                />
+                {renderVariableQuickInsert((tok) =>
+                  patchData({ promptText: `${d.promptText || ""}${tok}` })
+                )}
+              </div>
+            )}
+
+            <div className="border-t border-zinc-100 pt-2">
+              {renderToggle("Wait for user input", !!d.waitForUserInput, (v) =>
+                patchData({ waitForUserInput: v })
+              )}
+            </div>
+          </>
+        )}
+
+        {/* CARDS */}
+        {node.type === "cards" && (
+          <>
+            {renderCardEditor(
+              d.cards?.[0] ?? {
+                id: "card_1",
+                title: "Untitled card",
+                description: "",
+                imageUrl: "",
+                imageSourceType: "upload",
+                buttons: [],
+              },
+              (updated) => patchData({ cards: [updated] })
+            )}
+            <div className="border-t border-zinc-100 pt-2 space-y-1">
+              {renderToggle("No match", !!d.noMatchEnabled, (v) =>
+                patchData({ noMatchEnabled: v })
+              )}
+              {renderToggle("No reply", !!d.noReplyEnabled, (v) =>
+                patchData({ noReplyEnabled: v })
+              )}
+            </div>
+          </>
+        )}
+
+        {/* CAROUSEL */}
+        {node.type === "carousel" && (
+          <>
+            <div className="flex items-center justify-between">
+              <span className="text-xs font-semibold text-zinc-700">
+                Cards ({(d.cards ?? []).length})
+              </span>
+              <button
+                type="button"
+                onClick={() => {
+                  const nextCards: VfCardItem[] = [
+                    ...(d.cards ?? []),
+                    {
+                      id: uid(),
+                      title: `Card ${(d.cards?.length ?? 0) + 1}`,
+                      description: "",
+                      imageUrl: "",
+                      imageSourceType: "upload",
+                      buttons: [],
+                    },
+                  ]
+                  patchData({ cards: nextCards })
+                  setActiveCardIdx(nextCards.length - 1)
+                }}
+                className="flex items-center gap-1 rounded px-2 py-1 text-xs font-medium text-blue-600 hover:bg-blue-50"
+              >
+                <Plus className="h-3.5 w-3.5" /> Add card
+              </button>
+            </div>
+
+            <div className="flex gap-1.5 flex-wrap">
+              {(d.cards ?? []).map((c, idx) => (
+                <div key={c.id} className="flex items-center">
+                  <button
+                    type="button"
+                    onClick={() => setActiveCardIdx(idx)}
+                    className={`rounded-md px-2.5 py-1 text-xs font-medium border ${
+                      activeCardIdx === idx
+                        ? "border-blue-500 bg-blue-50 text-blue-700"
+                        : "border-zinc-200 text-zinc-600 hover:bg-zinc-50"
+                    }`}
+                  >
+                    {c.title || `Card ${idx + 1}`}
+                  </button>
+                  {(d.cards?.length ?? 0) > 1 && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const filtered = (d.cards ?? []).filter((_, i) => i !== idx)
+                        patchData({ cards: filtered })
+                        setActiveCardIdx(0)
+                      }}
+                      className="ml-0.5 text-zinc-400 hover:text-red-500"
+                    >
+                      <X className="h-3 w-3" />
+                    </button>
+                  )}
+                </div>
+              ))}
+            </div>
+
+            {(d.cards ?? [])[activeCardIdx] &&
+              renderCardEditor((d.cards ?? [])[activeCardIdx], (updated) => {
+                const next = [...(d.cards ?? [])]
+                next[activeCardIdx] = updated
+                patchData({ cards: next })
+              })}
+
+            <div className="border-t border-zinc-100 pt-2 space-y-1">
+              {renderToggle("No match", !!d.noMatchEnabled, (v) =>
+                patchData({ noMatchEnabled: v })
+              )}
+              {renderToggle("No reply", !!d.noReplyEnabled, (v) =>
+                patchData({ noReplyEnabled: v })
+              )}
+            </div>
+          </>
+        )}
+
+        {/* BUTTONS */}
+        {node.type === "buttons" && (
+          <>
+            <div className="flex items-center justify-between">
+              <span className="text-xs font-semibold text-zinc-700">Buttons</span>
+              <button
+                type="button"
+                onClick={() =>
+                  patchData({
+                    buttons: [
+                      ...(d.buttons ?? []),
+                      { id: uid(), label: `Option ${(d.buttons?.length ?? 0) + 1}` },
+                    ],
+                  })
+                }
+                className="flex items-center gap-1 rounded px-2 py-0.5 text-xs font-medium text-blue-600 hover:bg-blue-50"
+              >
+                <Plus className="h-3.5 w-3.5" /> Add
+              </button>
+            </div>
+            <div className="space-y-2">
+              {(d.buttons ?? []).map((b, idx) => (
+                <div key={b.id} className="flex items-center gap-1.5">
+                  <input
+                    type="text"
+                    value={b.label}
+                    onChange={(e) => {
+                      const next = [...(d.buttons ?? [])]
+                      next[idx] = { ...b, label: e.target.value }
+                      patchData({ buttons: next })
+                    }}
+                    placeholder="Button label"
+                    className="flex-1 rounded-lg border border-zinc-200 px-2.5 py-1.5 text-xs"
+                  />
+                  <button
+                    type="button"
+                    onClick={() =>
+                      patchData({
+                        buttons: (d.buttons ?? []).filter((item) => item.id !== b.id),
+                      })
+                    }
+                    className="text-zinc-400 hover:text-red-500 p-1"
+                  >
+                    <Trash2 className="h-3.5 w-3.5" />
+                  </button>
+                </div>
+              ))}
+            </div>
+            <div className="border-t border-zinc-100 pt-2 space-y-1">
+              {renderToggle("No match", !!d.noMatchEnabled, (v) =>
+                patchData({ noMatchEnabled: v })
+              )}
+              {renderToggle("No reply", !!d.noReplyEnabled, (v) =>
+                patchData({ noReplyEnabled: v })
+              )}
+              {renderToggle(
+                "Listen for other triggers",
+                d.listenForOtherTriggers ?? true,
+                (v) => patchData({ listenForOtherTriggers: v })
+              )}
+            </div>
+          </>
+        )}
+
+        {/* LISTEN */}
+        {node.type === "listen" && (
+          <>
+            <div>
+              <label className="block text-xs font-medium text-zinc-700 mb-1">
+                Save entire reply to...
+              </label>
+              <select
+                value={d.saveVariable || "last_utterance"}
+                onChange={(e) => patchData({ saveVariable: e.target.value })}
+                className="w-full rounded-lg border border-zinc-200 bg-white px-2.5 py-2 text-xs text-zinc-800"
+              >
+                {Array.from(new Set(["last_utterance", ...availableVariables])).map((v) => (
+                  <option key={v} value={v}>
+                    {`{${v}}`}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div className="border-t border-zinc-100 pt-2 space-y-1">
+              {renderToggle("No reply", !!d.noReplyEnabled, (v) =>
+                patchData({ noReplyEnabled: v })
+              )}
+              {renderToggle(
+                "Listen for other triggers",
+                d.listenForOtherTriggers ?? true,
+                (v) => patchData({ listenForOtherTriggers: v })
+              )}
+            </div>
+          </>
+        )}
+
+        {/* API */}
+        {node.type === "api" && (
+          <>
+            <div className="grid grid-cols-3 gap-2">
+              <div>
+                <label className="block text-xs font-medium text-zinc-700 mb-1">Method</label>
+                <select
+                  value={d.apiMethod || "GET"}
+                  onChange={(e) => patchData({ apiMethod: e.target.value as any })}
+                  className="w-full rounded-lg border border-zinc-200 bg-white px-2 py-2 text-xs"
+                >
+                  {["GET", "POST", "PUT", "PATCH", "DELETE"].map((m) => (
+                    <option key={m} value={m}>
+                      {m}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div className="col-span-2">
+                <label className="block text-xs font-medium text-zinc-700 mb-1">Endpoint URL</label>
+                <input
+                  type="url"
+                  value={d.apiUrl || ""}
+                  onChange={(e) => patchData({ apiUrl: e.target.value })}
+                  placeholder="https://api.example.com/v1/..."
+                  className="w-full rounded-lg border border-zinc-200 px-2.5 py-2 text-xs"
+                />
+              </div>
+            </div>
+            {!d.apiUrl?.trim() && (
+              <div className="flex items-start gap-2 rounded-lg bg-amber-50 border border-amber-200 p-2.5 text-[11px] text-amber-800">
+                <AlertCircle className="h-3.5 w-3.5 shrink-0 mt-0.5" />
+                <span>Enter an API URL to execute this request during Run.</span>
+              </div>
+            )}
+            <div>
+              <div className="flex items-center justify-between mb-1">
+                <span className="text-xs font-medium text-zinc-700">Headers</span>
+                <button
+                  type="button"
+                  onClick={() =>
+                    patchData({
+                      apiHeaders: [...(d.apiHeaders ?? []), { id: uid(), key: "", value: "" }],
+                    })
+                  }
+                  className="flex items-center gap-0.5 text-xs text-blue-600 hover:underline"
+                >
+                  <Plus className="h-3 w-3" /> Add
+                </button>
+              </div>
+              <div className="space-y-1.5">
+                {(d.apiHeaders ?? []).map((h, idx) => (
+                  <div key={h.id} className="flex items-center gap-1.5">
+                    <input
+                      type="text"
+                      value={h.key}
+                      onChange={(e) => {
+                        const next = [...(d.apiHeaders ?? [])]
+                        next[idx] = { ...h, key: e.target.value }
+                        patchData({ apiHeaders: next })
+                      }}
+                      placeholder="Key"
+                      className="w-1/2 rounded border border-zinc-200 px-2 py-1 text-xs"
+                    />
+                    <input
+                      type="text"
+                      value={h.value}
+                      onChange={(e) => {
+                        const next = [...(d.apiHeaders ?? [])]
+                        next[idx] = { ...h, value: e.target.value }
+                        patchData({ apiHeaders: next })
+                      }}
+                      placeholder="Value"
+                      className="w-1/2 rounded border border-zinc-200 px-2 py-1 text-xs"
+                    />
+                    <button
+                      type="button"
+                      onClick={() =>
+                        patchData({
+                          apiHeaders: (d.apiHeaders ?? []).filter((item) => item.id !== h.id),
+                        })
+                      }
+                      className="text-zinc-400 hover:text-red-500"
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                    </button>
+                  </div>
+                ))}
+              </div>
+            </div>
+            {(d.apiMethod || "GET") !== "GET" && (
+              <div>
+                <label className="block text-xs font-medium text-zinc-700 mb-1">JSON Body</label>
+                <textarea
+                  rows={3}
+                  value={d.apiBody || ""}
+                  onChange={(e) => patchData({ apiBody: e.target.value })}
+                  placeholder='{"query": "{{last_utterance}}"}'
+                  className="w-full rounded-lg border border-zinc-200 px-2.5 py-2 font-mono text-[11px]"
+                />
+              </div>
+            )}
+            <div>
+              <label className="block text-xs font-medium text-zinc-700 mb-1">
+                Save response to variable
+              </label>
+              <input
+                type="text"
+                value={d.apiResponseVariable || "api_response"}
+                onChange={(e) => patchData({ apiResponseVariable: e.target.value })}
+                className="w-full rounded-lg border border-zinc-200 px-2.5 py-1.5 text-xs font-mono"
+              />
+            </div>
+          </>
+        )}
+
+        {/* FUNCTION */}
+        {node.type === "function" && (
+          <>
+            <div>
+              <label className="block text-xs font-medium text-zinc-700 mb-1">Function name</label>
+              <input
+                type="text"
+                value={d.functionName || ""}
+                onChange={(e) => patchData({ functionName: e.target.value })}
+                placeholder="formatOrderSummary"
+                className="w-full rounded-lg border border-zinc-200 px-2.5 py-1.5 text-xs"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-medium text-zinc-700 mb-1">
+                JavaScript Body
+              </label>
+              <textarea
+                rows={6}
+                value={d.functionCode || ""}
+                onChange={(e) => patchData({ functionCode: e.target.value })}
+                placeholder="return `Hello ${variables.customer_name || 'Guest'}`;"
+                className="w-full rounded-lg border border-zinc-200 bg-zinc-950 text-zinc-100 p-2.5 font-mono text-[11px]"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-medium text-zinc-700 mb-1">
+                Output variable
+              </label>
+              <input
+                type="text"
+                value={d.functionOutputVariable || ""}
+                onChange={(e) => patchData({ functionOutputVariable: e.target.value })}
+                placeholder="function_result"
+                className="w-full rounded-lg border border-zinc-200 px-2.5 py-1.5 text-xs font-mono"
+              />
+            </div>
+          </>
+        )}
+
+        {/* INTEGRATION */}
+        {node.type === "integration" && (
+          <>
+            <div>
+              <label className="block text-xs font-medium text-zinc-700 mb-1">Provider</label>
+              <div className="grid grid-cols-2 gap-1.5">
+                {INTEGRATION_PROVIDERS.map((prov) => (
+                  <button
+                    key={prov}
+                    type="button"
+                    onClick={() => patchData({ integrationProvider: prov })}
+                    className={`rounded-lg border px-2.5 py-1.5 text-left text-xs font-medium transition ${
+                      d.integrationProvider === prov
+                        ? "border-blue-500 bg-blue-50 text-blue-700"
+                        : "border-zinc-200 text-zinc-700 hover:bg-zinc-50"
+                    }`}
+                  >
+                    {prov}
+                  </button>
+                ))}
+              </div>
+            </div>
+            <div>
+              <label className="block text-xs font-medium text-zinc-700 mb-1">Action</label>
+              <input
+                type="text"
+                value={d.integrationAction || ""}
+                onChange={(e) => patchData({ integrationAction: e.target.value })}
+                placeholder="e.g. Create ticket / Lookup order"
+                className="w-full rounded-lg border border-zinc-200 px-2.5 py-1.5 text-xs"
+              />
+            </div>
+            <div className="rounded-lg bg-amber-50 border border-amber-200 p-2.5 text-[11px] text-amber-800">
+              External integration execution requires provider credentials configured in your workspace environment.
+            </div>
+          </>
+        )}
+
+        {/* MCP */}
+        {node.type === "mcp" && (
+          <>
+            <div>
+              <label className="block text-xs font-medium text-zinc-700 mb-1">MCP Server URL</label>
+              <input
+                type="url"
+                value={d.mcpServerUrl || ""}
+                onChange={(e) => patchData({ mcpServerUrl: e.target.value })}
+                placeholder="https://mcp.example.com/sse"
+                className="w-full rounded-lg border border-zinc-200 px-2.5 py-1.5 text-xs"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-medium text-zinc-700 mb-1">Tool Name</label>
+              <input
+                type="text"
+                value={d.mcpToolName || ""}
+                onChange={(e) => patchData({ mcpToolName: e.target.value })}
+                placeholder="search_catalog"
+                className="w-full rounded-lg border border-zinc-200 px-2.5 py-1.5 text-xs font-mono"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-medium text-zinc-700 mb-1">Arguments (JSON)</label>
+              <textarea
+                rows={3}
+                value={d.mcpArgsJson || "{}"}
+                onChange={(e) => patchData({ mcpArgsJson: e.target.value })}
+                className="w-full rounded-lg border border-zinc-200 px-2.5 py-1.5 font-mono text-[11px]"
+              />
+            </div>
+          </>
+        )}
+
+        {/* SET */}
+        {node.type === "set" && (
+          <>
+            <div className="flex items-center justify-between">
+              <span className="text-xs font-semibold text-zinc-700">Variables to set</span>
+              <button
+                type="button"
+                onClick={() =>
+                  patchData({
+                    assignments: [
+                      ...(d.assignments ?? []),
+                      { id: uid(), variable: availableVariables[0] || "customer_name", mode: "value", value: "" },
+                    ],
+                  })
+                }
+                className="flex items-center gap-1 rounded px-2 py-0.5 text-xs font-medium text-blue-600 hover:bg-blue-50"
+              >
+                <Plus className="h-3.5 w-3.5" /> Add
+              </button>
+            </div>
+
+            <div className="space-y-2">
+              {(d.assignments ?? []).map((a, idx) => (
+                <div key={a.id} className="rounded-lg border border-zinc-200 p-2.5 space-y-2 bg-zinc-50/50">
+                  <div className="flex items-center gap-1.5">
+                    <input
+                      type="text"
+                      value={a.variable}
+                      onChange={(e) => {
+                        const next = [...(d.assignments ?? [])]
+                        next[idx] = { ...a, variable: e.target.value }
+                        patchData({ assignments: next })
+                      }}
+                      placeholder="variable_name"
+                      className="flex-1 rounded border border-zinc-200 bg-white px-2 py-1 text-xs font-mono"
+                    />
+                    <select
+                      value={a.mode}
+                      onChange={(e) => {
+                        const next = [...(d.assignments ?? [])]
+                        next[idx] = { ...a, mode: e.target.value as any }
+                        patchData({ assignments: next })
+                      }}
+                      className="rounded border border-zinc-200 bg-white px-1.5 py-1 text-xs"
+                    >
+                      <option value="value">Value</option>
+                      <option value="expression">Expr</option>
+                      <option value="prompt">Prompt</option>
+                    </select>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        patchData({
+                          assignments: (d.assignments ?? []).filter((item) => item.id !== a.id),
+                        })
+                      }
+                      className="text-zinc-400 hover:text-red-500"
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                    </button>
+                  </div>
+                  <input
+                    type="text"
+                    value={a.value}
+                    onChange={(e) => {
+                      const next = [...(d.assignments ?? [])]
+                      next[idx] = { ...a, value: e.target.value }
+                      patchData({ assignments: next })
+                    }}
+                    placeholder="Value or {{other_var}}"
+                    className="w-full rounded border border-zinc-200 bg-white px-2 py-1 text-xs"
+                  />
+                </div>
+              ))}
+            </div>
+          </>
+        )}
+
+        {/* CONDITION */}
+        {node.type === "condition" && (
+          <>
+            <div className="flex items-center justify-between">
+              <span className="text-xs font-semibold text-zinc-700">Paths</span>
+              <button
+                type="button"
+                onClick={() => {
+                  const newPath: VfConditionPath = {
+                    id: uid(),
+                    label: `Path ${(d.paths?.length ?? 0) + 1}`,
+                    logic: "AND",
+                    rules: [
+                      {
+                        id: uid(),
+                        variable: availableVariables[0] || "last_utterance",
+                        operator: "equals",
+                        value: "",
+                      },
+                    ],
+                  }
+                  patchData({ paths: [...(d.paths ?? []), newPath] })
+                }}
+                className="flex items-center gap-1 rounded px-2 py-0.5 text-xs font-medium text-blue-600 hover:bg-blue-50"
+              >
+                <Plus className="h-3.5 w-3.5" /> Add path
+              </button>
+            </div>
+
+            <div className="space-y-3">
+              {(d.paths ?? []).map((p, pIdx) => (
+                <div key={p.id} className="rounded-lg border border-zinc-200 p-2.5 space-y-2 bg-zinc-50/50">
+                  <div className="flex items-center gap-1.5">
+                    <input
+                      type="text"
+                      value={p.label}
+                      onChange={(e) => {
+                        const next = [...(d.paths ?? [])]
+                        next[pIdx] = { ...p, label: e.target.value }
+                        patchData({ paths: next })
+                      }}
+                      className="flex-1 rounded border border-zinc-200 bg-white px-2 py-1 text-xs font-medium"
+                    />
+                    <select
+                      value={p.logic}
+                      onChange={(e) => {
+                        const next = [...(d.paths ?? [])]
+                        next[pIdx] = { ...p, logic: e.target.value as "AND" | "OR" }
+                        patchData({ paths: next })
+                      }}
+                      className="rounded border border-zinc-200 bg-white px-1.5 py-1 text-xs"
+                    >
+                      <option value="AND">AND</option>
+                      <option value="OR">OR</option>
+                    </select>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        patchData({
+                          paths: (d.paths ?? []).filter((item) => item.id !== p.id),
+                        })
+                      }
+                      className="text-zinc-400 hover:text-red-500"
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                    </button>
+                  </div>
+
+                  {p.rules.map((r, rIdx) => (
+                    <div key={r.id} className="space-y-1 rounded border border-zinc-200/80 bg-white p-2">
+                      <input
+                        type="text"
+                        value={r.variable}
+                        onChange={(e) => {
+                          const next = [...(d.paths ?? [])]
+                          const rules = [...p.rules]
+                          rules[rIdx] = { ...r, variable: e.target.value }
+                          next[pIdx] = { ...p, rules }
+                          patchData({ paths: next })
+                        }}
+                        placeholder="variable"
+                        className="w-full rounded border border-zinc-200 px-2 py-1 text-xs font-mono"
+                      />
+                      <div className="flex gap-1">
+                        <select
+                          value={r.operator}
+                          onChange={(e) => {
+                            const next = [...(d.paths ?? [])]
+                            const rules = [...p.rules]
+                            rules[rIdx] = { ...r, operator: e.target.value as ConditionOperator }
+                            next[pIdx] = { ...p, rules }
+                            patchData({ paths: next })
+                          }}
+                          className="w-1/2 rounded border border-zinc-200 px-1.5 py-1 text-xs"
+                        >
+                          {OPERATORS.map((op) => (
+                            <option key={op.value} value={op.value}>
+                              {op.label}
+                            </option>
+                          ))}
+                        </select>
+                        {r.operator !== "is_empty" && r.operator !== "is_not_empty" && (
+                          <input
+                            type="text"
+                            value={r.value}
+                            onChange={(e) => {
+                              const next = [...(d.paths ?? [])]
+                              const rules = [...p.rules]
+                              rules[rIdx] = { ...r, value: e.target.value }
+                              next[pIdx] = { ...p, rules }
+                              patchData({ paths: next })
+                            }}
+                            placeholder="value"
+                            className="w-1/2 rounded border border-zinc-200 px-2 py-1 text-xs"
+                          />
+                        )}
+                      </div>
+                    </div>
+                  ))}
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const next = [...(d.paths ?? [])]
+                      next[pIdx] = {
+                        ...p,
+                        rules: [
+                          ...p.rules,
+                          { id: uid(), variable: "last_utterance", operator: "equals", value: "" },
+                        ],
+                      }
+                      patchData({ paths: next })
+                    }}
+                    className="text-[11px] font-medium text-blue-600 hover:underline"
+                  >
+                    + Add rule
+                  </button>
+                </div>
+              ))}
+            </div>
+          </>
+        )}
+
+        {/* OPERATOR */}
+        {node.type === "operator" && (
+          <>
+            <div>
+              <label className="block text-xs font-medium text-zinc-700 mb-1">Prompt</label>
+              <textarea
+                rows={4}
+                value={d.operatorPrompt || ""}
+                onChange={(e) => patchData({ operatorPrompt: e.target.value })}
+                placeholder="Enter prompt"
+                className="w-full rounded-lg border border-zinc-200 px-2.5 py-2 text-xs"
+              />
+            </div>
+            <div>
+              <div className="flex items-center justify-between mb-1">
+                <span className="text-xs font-medium text-zinc-700">Exit conditions</span>
+                <button
+                  type="button"
+                  onClick={() =>
+                    patchData({
+                      exitConditions: [
+                        ...(d.exitConditions ?? []),
+                        { id: uid(), label: `Exit ${(d.exitConditions?.length ?? 0) + 1}` },
+                      ],
+                    })
+                  }
+                  className="flex items-center gap-0.5 text-xs text-blue-600 hover:underline"
+                >
+                  <Plus className="h-3 w-3" /> Add
+                </button>
+              </div>
+              <div className="space-y-1.5">
+                {(d.exitConditions ?? []).map((ec, idx) => (
+                  <div key={ec.id} className="flex items-center gap-1.5">
+                    <input
+                      type="text"
+                      value={ec.label}
+                      onChange={(e) => {
+                        const next = [...(d.exitConditions ?? [])]
+                        next[idx] = { ...ec, label: e.target.value }
+                        patchData({ exitConditions: next })
+                      }}
+                      className="flex-1 rounded border border-zinc-200 px-2 py-1 text-xs"
+                    />
+                    <button
+                      type="button"
+                      onClick={() =>
+                        patchData({
+                          exitConditions: (d.exitConditions ?? []).filter((x) => x.id !== ec.id),
+                        })
+                      }
+                      className="text-zinc-400 hover:text-red-500"
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                    </button>
+                  </div>
+                ))}
+              </div>
+            </div>
+          </>
+        )}
+
+        {/* CODE */}
+        {node.type === "code" && (
+          <>
+            <div>
+              <label className="block text-xs font-medium text-zinc-700 mb-1">
+                JavaScript
+              </label>
+              <textarea
+                rows={7}
+                value={d.code || ""}
+                onChange={(e) => patchData({ code: e.target.value })}
+                placeholder={`// Access variables via variables.name\nreturn "Success";`}
+                className="w-full rounded-lg border border-zinc-200 bg-zinc-950 text-zinc-100 p-2.5 font-mono text-[11px]"
+              />
+            </div>
+            <div>
+              <div className="flex items-center justify-between mb-1">
+                <span className="text-xs font-medium text-zinc-700">Paths</span>
+                <button
+                  type="button"
+                  onClick={() =>
+                    patchData({
+                      codePaths: [
+                        ...(d.codePaths ?? []),
+                        { id: uid(), label: `Path ${(d.codePaths?.length ?? 0) + 1}` },
+                      ],
+                    })
+                  }
+                  className="flex items-center gap-0.5 text-xs text-blue-600 hover:underline"
+                >
+                  <Plus className="h-3 w-3" /> Add
+                </button>
+              </div>
+              <div className="space-y-1.5">
+                {(d.codePaths ?? []).map((cp, idx) => (
+                  <div key={cp.id} className="flex items-center gap-1.5">
+                    <input
+                      type="text"
+                      value={cp.label}
+                      onChange={(e) => {
+                        const next = [...(d.codePaths ?? [])]
+                        next[idx] = { ...cp, label: e.target.value }
+                        patchData({ codePaths: next })
+                      }}
+                      className="flex-1 rounded border border-zinc-200 px-2 py-1 text-xs"
+                    />
+                    <button
+                      type="button"
+                      onClick={() =>
+                        patchData({
+                          codePaths: (d.codePaths ?? []).filter((x) => x.id !== cp.id),
+                        })
+                      }
+                      className="text-zinc-400 hover:text-red-500"
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                    </button>
+                  </div>
+                ))}
+              </div>
+            </div>
+            <div className="border-t border-zinc-100 pt-2">
+              {renderToggle("Failure path", !!d.failurePathEnabled, (v) =>
+                patchData({ failurePathEnabled: v })
+              )}
+            </div>
+          </>
+        )}
+
+        {/* WORKFLOW */}
+        {node.type === "workflow" && (
+          <>
+            <div>
+              <label className="block text-xs font-medium text-zinc-700 mb-1">
+                Select workflow
+              </label>
+              <select
+                value={d.targetWorkflowId || ""}
+                onChange={(e) => patchData({ targetWorkflowId: e.target.value })}
+                className="w-full rounded-lg border border-zinc-200 bg-white px-2.5 py-2 text-xs"
+              >
+                <option value="">-- Choose a workflow --</option>
+                {workflows
+                  .filter((w) => w.id !== currentWorkflowId)
+                  .map((w) => (
+                    <option key={w.id} value={w.id}>
+                      {w.name}
+                    </option>
+                  ))}
+              </select>
+            </div>
+            {onCreateSubWorkflow && (
+              <button
+                type="button"
+                onClick={onCreateSubWorkflow}
+                className="w-full rounded-lg border border-zinc-200 py-2 text-xs font-medium text-zinc-700 hover:bg-zinc-50"
+              >
+                + New workflow
+              </button>
+            )}
+          </>
+        )}
+
+        {/* HANDOFF */}
+        {node.type === "handoff" && (
+          <>
+            <div>
+              <label className="block text-xs font-medium text-zinc-700 mb-1">
+                Handoff provider
+              </label>
+              <select
+                value={d.handoffProvider || ""}
+                onChange={(e) => patchData({ handoffProvider: e.target.value })}
+                className="w-full rounded-lg border border-zinc-200 bg-white px-2.5 py-2 text-xs"
+              >
+                <option value="">Select live agent integration</option>
+                <option value="Live Chat">Built-in Live Chat</option>
+                <option value="Zendesk">Zendesk</option>
+                <option value="Intercom">Intercom</option>
+                <option value="Freshdesk">Freshdesk</option>
+              </select>
+            </div>
+            <div>
+              <label className="block text-xs font-medium text-zinc-700 mb-1">
+                Handoff message
+              </label>
+              <textarea
+                rows={3}
+                value={d.handoffMessage || ""}
+                onChange={(e) => patchData({ handoffMessage: e.target.value })}
+                placeholder="Transferring you to a live agent..."
+                className="w-full rounded-lg border border-zinc-200 px-2.5 py-2 text-xs"
+              />
+            </div>
+          </>
+        )}
+
+        {/* END */}
+        {node.type === "end" && (
+          <>
+            {renderToggle("End message", !!d.endMessageEnabled, (v) =>
+              patchData({ endMessageEnabled: v })
+            )}
+            {d.endMessageEnabled && (
+              <div>
+                <label className="block text-xs font-medium text-zinc-700 mb-1">
+                  Closing message
+                </label>
+                <textarea
+                  rows={3}
+                  value={d.endMessage || ""}
+                  onChange={(e) => patchData({ endMessage: e.target.value })}
+                  placeholder="Thanks for chatting with us!"
+                  className="w-full rounded-lg border border-zinc-200 px-2.5 py-2 text-xs"
+                />
+              </div>
+            )}
+          </>
+        )}
+
+        {/* PLAYBOOK / CREW */}
+        {(node.type === "playbook" || node.type === "crew") && (
+          <div>
+            <label className="block text-xs font-medium text-zinc-700 mb-1">
+              Instructions / Prompt
+            </label>
+            <textarea
+              rows={5}
+              value={d.operatorPrompt || ""}
+              onChange={(e) => patchData({ operatorPrompt: e.target.value })}
+              placeholder={`Configure ${node.type} behavior...`}
+              className="w-full rounded-lg border border-zinc-200 px-2.5 py-2 text-xs"
+            />
+          </div>
+        )}
+      </div>
+    </aside>
+  )
+}

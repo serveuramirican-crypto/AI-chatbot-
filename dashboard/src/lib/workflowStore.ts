@@ -101,7 +101,7 @@ export async function listWorkflows(): Promise<WorkflowMeta[]> {
       return getLocalWorkflows()
     }
 
-    const remoteWorkflows = (data ?? []).filter((w) => !w.id.includes('_published'))
+    const remoteWorkflows = (data ?? []).filter((w) => !w.id.includes('_published') && !w.id.startsWith('vf_'))
     
     // Merge with any local-only workflows that might not be synced yet
     const local = getLocalWorkflows()

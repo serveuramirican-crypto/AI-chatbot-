@@ -25,6 +25,7 @@ const navigation = [
   { name: 'knowledge-base 101', href: '/knowledge-base', icon: Database },
   { name: 'Chat Playground', href: '/playground', icon: Terminal },
   { name: 'Canvas Flow', href: '/canvas-flow', icon: Workflow },
+  { name: 'Voiceflow Version', href: '/voiceflow-version', icon: Layout },
 ]
 
 export function Sidebar() {
