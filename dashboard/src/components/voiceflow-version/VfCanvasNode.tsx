@@ -31,8 +31,10 @@ export const VF_NODE_WIDTH = 240
 export const VF_NODE_HEADER_H = 36
 export const VF_NODE_BODY_H = 34
 export const VF_PORT_ROW_H = 26
+export const VF_ATTACHED_LISTEN_H = 52
 
 export function isSingleDefaultPort(node: VfNode): boolean {
+  if (node.type === "message" && node.data?.attachedListen) return false
   const ports = getNodeOutputPorts(node)
   return ports.length === 1 && ports[0].id === "default"
 }
@@ -49,6 +51,19 @@ export function getOutputPortPos(
     return {
       x: node.position.x + VF_START_WIDTH,
       y: node.position.y + VF_START_HEIGHT / 2,
+    }
+  }
+  if (node.type === "message" && node.data?.attachedListen) {
+    const baseTop = node.position.y + VF_NODE_HEADER_H + VF_NODE_BODY_H
+    if (portId === "no_reply" && node.data.attachedListen.noReplyEnabled) {
+      return {
+        x: node.position.x + VF_NODE_WIDTH,
+        y: baseTop + VF_ATTACHED_LISTEN_H + VF_PORT_ROW_H / 2,
+      }
+    }
+    return {
+      x: node.position.x + VF_NODE_WIDTH,
+      y: baseTop + VF_ATTACHED_LISTEN_H / 2,
     }
   }
   const ports = getNodeOutputPorts(node)
@@ -139,8 +154,10 @@ function getPreviewText(node: VfNode): string {
 interface VfCanvasNodeProps {
   node: VfNode
   isSelected: boolean
+  selectedSubStep?: "listen" | null
+  isMergeTarget?: boolean
   onMouseDownNode: (e: React.MouseEvent, nodeId: string) => void
-  onSelectNode: (nodeId: string) => void
+  onSelectNode: (nodeId: string, subStep?: "listen" | null) => void
   onStartConnect: (e: React.MouseEvent, nodeId: string, portId: string) => void
   onCompleteConnect: (nodeId: string) => void
 }
@@ -148,6 +165,8 @@ interface VfCanvasNodeProps {
 export default function VfCanvasNode({
   node,
   isSelected,
+  selectedSubStep,
+  isMergeTarget,
   onMouseDownNode,
   onSelectNode,
   onStartConnect,
@@ -209,11 +228,13 @@ export default function VfCanvasNode({
       }}
       onClick={(e) => {
         e.stopPropagation()
-        onSelectNode(node.id)
+        onSelectNode(node.id, null)
       }}
       className={`absolute rounded-xl bg-white border shadow-sm select-none cursor-grab active:cursor-grabbing transition-shadow ${
-        isSelected
+        isSelected && !selectedSubStep
           ? "border-blue-500 ring-2 ring-blue-500/20 shadow-md"
+          : isMergeTarget
+          ? "border-blue-400 ring-2 ring-blue-400/20 shadow-md"
           : "border-zinc-200 hover:border-zinc-300 hover:shadow-md"
       }`}
     >
@@ -260,39 +281,86 @@ export default function VfCanvasNode({
         <span className="truncate">{preview}</span>
       </div>
 
-      {/* Multi-port rows */}
-      {!singleDefault && ports.length > 0 && (
-        <div className="border-t border-zinc-100">
-          {ports.map((port) => (
-            <div
-              key={port.id}
-              style={{ height: VF_PORT_ROW_H }}
-              className="relative flex items-center justify-between px-3 text-[11px] text-zinc-600 border-b last:border-b-0 border-zinc-50"
-            >
-              <span
-                className={`truncate font-medium ${
-                  port.kind === "failure"
-                    ? "text-red-500"
-                    : port.kind === "else" || port.kind === "no_match" || port.kind === "no_reply"
-                    ? "text-amber-600"
-                    : "text-zinc-700"
-                }`}
-              >
-                {port.label}
-              </span>
-              <button
-                type="button"
-                onMouseDown={(e) => {
-                  e.stopPropagation()
-                  onStartConnect(e, node.id, port.id)
-                }}
-                title={`Connect from ${port.label}`}
-                className="absolute -right-2 top-1/2 -translate-y-1/2 h-3.5 w-3.5 rounded-full bg-white border-2 border-zinc-400 hover:border-blue-500 hover:scale-125 transition-transform cursor-crosshair"
-              />
-            </div>
-          ))}
+      {/* Merged Listen Sub-Step inside Message Block */}
+      {node.type === "message" && node.data?.attachedListen && (
+        <div
+          style={{ minHeight: VF_ATTACHED_LISTEN_H }}
+          onClick={(e) => {
+            e.stopPropagation()
+            onSelectNode(node.id, "listen")
+          }}
+          className={`relative flex items-center gap-2.5 border-t px-3 py-2 rounded-b-xl cursor-pointer transition ${
+            isSelected && selectedSubStep === "listen"
+              ? "border-blue-500 bg-blue-50/40 ring-2 ring-inset ring-blue-500"
+              : "border-zinc-100 bg-zinc-50/60 hover:bg-zinc-100/70"
+          }`}
+        >
+          <Ear className="h-3.5 w-3.5 text-zinc-500 shrink-0" />
+          <div className="min-w-0 flex-1 text-[11px] leading-snug text-zinc-700">
+            <div className="text-zinc-500">Listen and save reply to:</div>
+            <span className="inline-block mt-0.5 rounded bg-zinc-200/80 px-1.5 py-0.5 font-mono text-[10px] font-medium text-zinc-800">
+              {`{${node.data.attachedListen.saveVariable || "last_utterance"}}`}
+            </span>
+          </div>
+          <button
+            type="button"
+            onMouseDown={(e) => {
+              e.stopPropagation()
+              onStartConnect(e, node.id, "default")
+            }}
+            title="Drag to connect"
+            className="absolute -right-2 top-1/2 -translate-y-1/2 h-4 w-4 rounded-full bg-white border-2 border-zinc-400 hover:border-blue-500 hover:scale-125 transition-transform cursor-crosshair"
+          />
         </div>
       )}
+
+      {/* Drop-zone preview when dragging Listen onto Message block */}
+      {node.type === "message" && isMergeTarget && !node.data?.attachedListen && (
+        <div className="flex items-center justify-center rounded-b-xl border-t border-zinc-200 bg-zinc-200/90 py-2.5 px-3">
+          <div className="flex items-center gap-1.5 rounded-full bg-zinc-800 px-3 py-1 text-[11px] font-semibold text-white shadow">
+            <Ear className="h-3 w-3" />
+            <span>Listen</span>
+          </div>
+        </div>
+      )}
+
+      {/* Multi-port rows (for other multi-port nodes or Message+Listen No-reply) */}
+      {!singleDefault &&
+        !(node.type === "message" && node.data?.attachedListen && !node.data.attachedListen.noReplyEnabled) &&
+        ports.length > 0 && (
+          <div className="border-t border-zinc-100">
+            {ports
+              .filter((p) => !(node.type === "message" && node.data?.attachedListen && p.id === "default"))
+              .map((port) => (
+                <div
+                  key={port.id}
+                  style={{ height: VF_PORT_ROW_H }}
+                  className="relative flex items-center justify-between px-3 text-[11px] text-zinc-600 border-b last:border-b-0 border-zinc-50"
+                >
+                  <span
+                    className={`truncate font-medium ${
+                      port.kind === "failure"
+                        ? "text-red-500"
+                        : port.kind === "else" || port.kind === "no_match" || port.kind === "no_reply"
+                        ? "text-amber-600"
+                        : "text-zinc-700"
+                    }`}
+                  >
+                    {port.label}
+                  </span>
+                  <button
+                    type="button"
+                    onMouseDown={(e) => {
+                      e.stopPropagation()
+                      onStartConnect(e, node.id, port.id)
+                    }}
+                    title={`Connect from ${port.label}`}
+                    className="absolute -right-2 top-1/2 -translate-y-1/2 h-3.5 w-3.5 rounded-full bg-white border-2 border-zinc-400 hover:border-blue-500 hover:scale-125 transition-transform cursor-crosshair"
+                  />
+                </div>
+              ))}
+          </div>
+        )}
     </div>
   )
 }

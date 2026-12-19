@@ -51,6 +51,8 @@ const INTEGRATION_PROVIDERS = [
 
 interface VfConfigPanelProps {
   node: VfNode
+  selectedSubStep?: "listen" | null
+  onSelectSubStep?: (sub: "listen" | null) => void
   workflowName: string
   onRenameWorkflow: (name: string) => void
   availableVariables: string[]
@@ -67,6 +69,8 @@ const uid = () => `${Date.now().toString(36)}_${Math.random().toString(36).slice
 
 export default function VfConfigPanel({
   node,
+  selectedSubStep,
+  onSelectSubStep,
   workflowName,
   onRenameWorkflow,
   availableVariables,
@@ -275,6 +279,17 @@ export default function VfConfigPanel({
       <div className="flex items-center justify-between border-b border-zinc-200 px-4 py-3">
         {node.type === "start" ? (
           <span className="text-sm font-semibold text-zinc-900 truncate">{workflowName}</span>
+        ) : node.type === "message" && selectedSubStep === "listen" ? (
+          <div className="flex items-center gap-2 min-w-0">
+            <span className="text-sm font-semibold text-zinc-900">Listen</span>
+            <button
+              type="button"
+              onClick={() => onSelectSubStep?.(null)}
+              className="rounded bg-zinc-100 px-1.5 py-0.5 text-[10px] font-medium text-zinc-600 hover:bg-zinc-200"
+            >
+              Message
+            </button>
+          </div>
         ) : (
           <input
             type="text"
@@ -407,8 +422,61 @@ export default function VfConfigPanel({
           </>
         )}
 
-        {/* MESSAGE */}
-        {node.type === "message" && (
+        {/* MESSAGE (or merged LISTEN sub-step) */}
+        {node.type === "message" && selectedSubStep === "listen" && d.attachedListen && (
+          <>
+            <div>
+              <label className="block text-xs font-medium text-zinc-700 mb-1">
+                Save entire reply to...
+              </label>
+              <select
+                value={d.attachedListen.saveVariable || "last_utterance"}
+                onChange={(e) =>
+                  patchData({
+                    attachedListen: { ...d.attachedListen!, saveVariable: e.target.value },
+                  })
+                }
+                className="w-full rounded-lg border border-zinc-200 bg-white px-2.5 py-2 text-xs text-zinc-800"
+              >
+                {Array.from(new Set(["last_utterance", ...availableVariables])).map((v) => (
+                  <option key={v} value={v}>
+                    {`{${v}}`}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div className="border-t border-zinc-100 pt-2 space-y-1">
+              {renderToggle("No reply", !!d.attachedListen.noReplyEnabled, (v) =>
+                patchData({
+                  attachedListen: { ...d.attachedListen!, noReplyEnabled: v },
+                })
+              )}
+              {renderToggle(
+                "Listen for other triggers",
+                d.attachedListen.listenForOtherTriggers ?? true,
+                (v) =>
+                  patchData({
+                    attachedListen: { ...d.attachedListen!, listenForOtherTriggers: v },
+                  })
+              )}
+            </div>
+            <div className="border-t border-zinc-100 pt-3">
+              <button
+                type="button"
+                onClick={() => {
+                  patchData({ attachedListen: undefined })
+                  onSelectSubStep?.(null)
+                }}
+                className="flex w-full items-center justify-center gap-1.5 rounded-lg border border-red-200 bg-red-50/50 py-1.5 text-xs font-medium text-red-600 hover:bg-red-50"
+              >
+                <Trash2 className="h-3.5 w-3.5" />
+                Remove Listen from block
+              </button>
+            </div>
+          </>
+        )}
+
+        {node.type === "message" && selectedSubStep !== "listen" && (
           <>
             <div className="flex rounded-lg bg-zinc-100 p-1">
               {(["scripted", "prompt"] as const).map((mode) => (
@@ -506,9 +574,43 @@ export default function VfConfigPanel({
               </div>
             )}
 
-            <div className="border-t border-zinc-100 pt-2">
+            <div className="border-t border-zinc-100 pt-2 space-y-2">
               {renderToggle("Wait for user input", !!d.waitForUserInput, (v) =>
                 patchData({ waitForUserInput: v })
+              )}
+
+              {d.attachedListen ? (
+                <button
+                  type="button"
+                  onClick={() => onSelectSubStep?.("listen")}
+                  className="flex w-full items-center justify-between rounded-lg border border-blue-200 bg-blue-50/60 px-3 py-2 text-xs text-blue-700 hover:bg-blue-50 transition"
+                >
+                  <span>
+                    Merged Listen →{" "}
+                    <code className="font-mono font-semibold">
+                      {`{${d.attachedListen.saveVariable || "last_utterance"}}`}
+                    </code>
+                  </span>
+                  <span className="font-medium">Edit</span>
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => {
+                    patchData({
+                      attachedListen: {
+                        saveVariable: "last_utterance",
+                        noReplyEnabled: false,
+                        listenForOtherTriggers: true,
+                      },
+                    })
+                    onSelectSubStep?.("listen")
+                  }}
+                  className="flex w-full items-center justify-center gap-1.5 rounded-lg border border-dashed border-zinc-300 py-1.5 text-xs font-medium text-zinc-600 hover:border-blue-400 hover:text-blue-600 transition"
+                >
+                  <Plus className="h-3.5 w-3.5" />
+                  Merge Listen step into this block
+                </button>
               )}
             </div>
           </>

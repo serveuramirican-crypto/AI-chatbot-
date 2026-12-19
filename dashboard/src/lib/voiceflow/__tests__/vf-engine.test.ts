@@ -181,3 +181,55 @@ test("validateVfWorkflow detects missing start node and unconfigured nodes", () 
   assert.ok(res.errors.length > 0)
   assert.ok(res.warnings.some((w) => w.includes("Fetch Order")))
 })
+
+test("executeVfGraph executes merged Message + Listen block and saves reply to variable", async () => {
+  const nodes: VfNode[] = [
+    { id: "start", type: "start", label: "Start", position: { x: 0, y: 0 }, data: {} },
+    {
+      id: "msg_listen",
+      type: "message",
+      label: "Ask Name",
+      position: { x: 200, y: 0 },
+      data: {
+        messageMode: "scripted",
+        text: "What is your name?",
+        attachedListen: { saveVariable: "customer_name" },
+      },
+    },
+    {
+      id: "msg_reply",
+      type: "message",
+      label: "Greet",
+      position: { x: 450, y: 0 },
+      data: { messageMode: "scripted", text: "Nice to meet you, {{customer_name}}!" },
+    },
+  ]
+  const edges: VfEdge[] = [
+    { id: "e1", source: "start", sourcePortId: "default", target: "msg_listen" },
+    { id: "e2", source: "msg_listen", sourcePortId: "default", target: "msg_reply" },
+  ]
+
+  const msgs1: VfRunMessage[] = []
+  const step1 = await executeVfGraph({
+    nodes,
+    edges,
+    variables: {},
+    callbacks: { onMessage: (m) => msgs1.push(m) },
+  })
+  assert.equal(step1.status, "waiting")
+  assert.equal(step1.awaiting?.saveVariable, "customer_name")
+  assert.equal(msgs1[0]?.text, "What is your name?")
+
+  const msgs2: VfRunMessage[] = []
+  const step2 = await executeVfGraph({
+    nodes,
+    edges,
+    variables: { ...step1.variables, customer_name: "Sara" },
+    startNodeId: "msg_listen",
+    initialPortId: "default",
+    userInput: "Sara",
+    callbacks: { onMessage: (m) => msgs2.push(m) },
+  })
+  assert.equal(step2.status, "completed")
+  assert.equal(msgs2[0]?.text, "Nice to meet you, Sara!")
+})

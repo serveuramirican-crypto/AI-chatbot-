@@ -98,6 +98,11 @@ export interface VfNodeData {
   variants?: string[]
   promptText?: string
   waitForUserInput?: boolean
+  attachedListen?: {
+    saveVariable: string
+    noReplyEnabled?: boolean
+    listenForOtherTriggers?: boolean
+  }
 
   // Cards / Carousel
   cards?: VfCardItem[]

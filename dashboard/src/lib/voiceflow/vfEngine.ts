@@ -42,8 +42,16 @@ export function getNodeOutputPorts(node: VfNode): VfPort[] {
     case "start":
       return [{ id: "default", label: "Next", kind: "default" }]
 
-    case "message":
+    case "message": {
+      if (d.attachedListen) {
+        const ports: VfPort[] = [{ id: "default", label: "Captured", kind: "default" }]
+        if (d.attachedListen.noReplyEnabled) {
+          ports.push({ id: "no_reply", label: "No reply", kind: "no_reply" })
+        }
+        return ports
+      }
       return [{ id: "default", label: "Next", kind: "default" }]
+    }
 
     case "cards": {
       const card = d.cards?.[0]
@@ -379,6 +387,19 @@ export async function executeVfGraph(options: {
 
         if (content) {
           emitMsg("bot", content)
+        }
+
+        if (d.attachedListen) {
+          const targetVar =
+            normalizeVariableName(d.attachedListen.saveVariable || "last_utterance") ||
+            "last_utterance"
+          emitLog("info", `Block Listen waiting for reply -> {${targetVar}}`, node)
+          return {
+            status: "waiting",
+            awaiting: { nodeId: node.id, mode: "text", saveVariable: targetVar },
+            variables,
+            stepsExecuted: guard.getTotalSteps(),
+          }
         }
 
         if (d.waitForUserInput) {

@@ -161,7 +161,9 @@ export default function VfWorkspace() {
   const [zoom, setZoom] = useState(1)
   const [toolMode, setToolMode] = useState<"select" | "pan">("select")
   const [selectedNodeId, setSelectedNodeId] = useState<string | null>(null)
+  const [selectedSubStep, setSelectedSubStep] = useState<"listen" | null>(null)
   const [selectedEdgeId, setSelectedEdgeId] = useState<string | null>(null)
+  const [mergeTargetNodeId, setMergeTargetNodeId] = useState<string | null>(null)
 
   // Right drawers / modals
   const [isRunOpen, setIsRunOpen] = useState(false)
@@ -395,11 +397,73 @@ export default function VfWorkspace() {
     [activeWorkflow, pan, zoom]
   )
 
+  const findMergeTargetMessageNode = useCallback(
+    (pos: { x: number; y: number }, excludeId?: string): VfNode | null => {
+      if (!activeWorkflow) return null
+      return (
+        activeWorkflow.nodes.find((n) => {
+          if (n.id === excludeId) return false
+          if (n.type !== "message" || n.data?.attachedListen) return false
+          return (
+            pos.x >= n.position.x - 16 &&
+            pos.x <= n.position.x + 256 &&
+            pos.y >= n.position.y - 10 &&
+            pos.y <= n.position.y + 115
+          )
+        }) ?? null
+      )
+    },
+    [activeWorkflow]
+  )
+
+  const handleDragOverCanvas = (e: React.DragEvent) => {
+    e.preventDefault()
+    if (e.dataTransfer.types.includes("application/vf-node-type")) {
+      const pos = toCanvasCoords(e.clientX, e.clientY)
+      const target = findMergeTargetMessageNode(pos)
+      setMergeTargetNodeId(target ? target.id : null)
+    }
+  }
+
   const handleDropOnCanvas = (e: React.DragEvent) => {
     e.preventDefault()
+    setMergeTargetNodeId(null)
     const nodeType = e.dataTransfer.getData("application/vf-node-type") as VfNodeType
     if (!nodeType) return
     const pos = toCanvasCoords(e.clientX, e.clientY)
+    if (nodeType === "listen") {
+      const target = findMergeTargetMessageNode(pos)
+      if (target) {
+        setActiveWorkflow((prev) =>
+          prev
+            ? {
+                ...prev,
+                nodes: prev.nodes.map((n) =>
+                  n.id === target.id
+                    ? {
+                        ...n,
+                        data: {
+                          ...n.data,
+                          attachedListen: {
+                            saveVariable: "last_utterance",
+                            noReplyEnabled: false,
+                            listenForOtherTriggers: true,
+                          },
+                        },
+                      }
+                    : n
+                ),
+              }
+            : prev
+        )
+        setSelectedNodeId(target.id)
+        setSelectedSubStep("listen")
+        setSelectedEdgeId(null)
+        setIsRunOpen(false)
+        return
+      }
+    }
+    setSelectedSubStep(null)
     addNodeToCanvas(nodeType, { x: pos.x - 110, y: pos.y - 20 })
   }
 
@@ -479,12 +543,27 @@ export default function VfWorkspace() {
         const { nodeId, startMouseX, startMouseY, origX, origY } = dragNodeRef.current
         const dx = (e.clientX - startMouseX) / zoom
         const dy = (e.clientY - startMouseY) / zoom
+        const newPos = { x: origX + dx, y: origY + dy }
         setActiveWorkflow((prev) => {
           if (!prev) return prev
+          const dragged = prev.nodes.find((n) => n.id === nodeId)
+          if (dragged?.type === "listen") {
+            const target = prev.nodes.find(
+              (n) =>
+                n.id !== nodeId &&
+                n.type === "message" &&
+                !n.data?.attachedListen &&
+                newPos.x + 120 >= n.position.x - 16 &&
+                newPos.x + 120 <= n.position.x + 256 &&
+                newPos.y + 30 >= n.position.y - 10 &&
+                newPos.y + 30 <= n.position.y + 115
+            )
+            setMergeTargetNodeId(target ? target.id : null)
+          }
           return {
             ...prev,
             nodes: prev.nodes.map((n) =>
-              n.id === nodeId ? { ...n, position: { x: origX + dx, y: origY + dy } } : n
+              n.id === nodeId ? { ...n, position: newPos } : n
             ),
           }
         })
@@ -501,6 +580,41 @@ export default function VfWorkspace() {
     }
 
     const onUp = () => {
+      if (dragNodeRef.current && mergeTargetNodeId) {
+        const draggedId = dragNodeRef.current.nodeId
+        const targetId = mergeTargetNodeId
+        setActiveWorkflow((prev) => {
+          if (!prev) return prev
+          const draggedNode = prev.nodes.find((n) => n.id === draggedId)
+          if (!draggedNode || draggedNode.type !== "listen") return prev
+          return {
+            ...prev,
+            nodes: prev.nodes
+              .filter((n) => n.id !== draggedId)
+              .map((n) =>
+                n.id === targetId
+                  ? {
+                      ...n,
+                      data: {
+                        ...n.data,
+                        attachedListen: {
+                          saveVariable: draggedNode.data?.saveVariable || "last_utterance",
+                          noReplyEnabled: !!draggedNode.data?.noReplyEnabled,
+                          listenForOtherTriggers: draggedNode.data?.listenForOtherTriggers ?? true,
+                        },
+                      },
+                    }
+                  : n
+              ),
+            edges: prev.edges.map((ed) =>
+              ed.source === draggedId ? { ...ed, source: targetId } : ed
+            ),
+          }
+        })
+        setSelectedNodeId(targetId)
+        setSelectedSubStep("listen")
+      }
+      setMergeTargetNodeId(null)
       dragNodeRef.current = null
       panDragRef.current = null
       if (connecting) setConnecting(null)
@@ -712,7 +826,8 @@ export default function VfWorkspace() {
           <div
             ref={canvasRef}
             onMouseDown={handleMouseDownCanvas}
-            onDragOver={(e) => e.preventDefault()}
+            onDragOver={handleDragOverCanvas}
+            onDragLeave={() => setMergeTargetNodeId(null)}
             onDrop={handleDropOnCanvas}
             onWheel={handleWheel}
             style={{
@@ -784,9 +899,12 @@ export default function VfWorkspace() {
                   key={node.id}
                   node={node}
                   isSelected={node.id === selectedNodeId}
+                  selectedSubStep={node.id === selectedNodeId ? selectedSubStep : null}
+                  isMergeTarget={node.id === mergeTargetNodeId}
                   onMouseDownNode={handleMouseDownNode}
-                  onSelectNode={(id) => {
+                  onSelectNode={(id, subStep) => {
                     setSelectedNodeId(id)
+                    setSelectedSubStep(subStep ?? null)
                     setSelectedEdgeId(null)
                     setIsRunOpen(false)
                   }}
@@ -976,6 +1094,8 @@ export default function VfWorkspace() {
       ) : selectedNode && activeWorkflow ? (
         <VfConfigPanel
           node={selectedNode}
+          selectedSubStep={selectedSubStep}
+          onSelectSubStep={setSelectedSubStep}
           workflowName={activeWorkflow.name}
           onRenameWorkflow={(name) => handleRenameWorkflow(activeWorkflow.id, name)}
           availableVariables={availableVariables}
