@@ -12,6 +12,8 @@ import {
   ChevronRight,
   GripVertical,
   Sparkles,
+  GitBranch,
+  Repeat,
 } from "lucide-react"
 
 interface LibraryItem {
@@ -84,6 +86,20 @@ const sections: LibrarySection[] = [
         color: "group-hover:text-amber-300",
         dragType: "set",
         description: "Assign or update workflow variables and conversation properties",
+      },
+      {
+        icon: <GitBranch className="h-3.5 w-3.5 text-sky-400" />,
+        label: "If / Else",
+        color: "group-hover:text-sky-300",
+        dragType: "condition",
+        description: "Deterministic branching on workflow variables ($0)",
+      },
+      {
+        icon: <Repeat className="h-3.5 w-3.5 text-indigo-400" />,
+        label: "Bounded Loop",
+        color: "group-hover:text-indigo-300",
+        dragType: "loop",
+        description: "Repeat sub-flow with strict max runs & timeout",
       },
     ],
   },

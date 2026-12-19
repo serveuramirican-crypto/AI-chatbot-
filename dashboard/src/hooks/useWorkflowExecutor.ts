@@ -14,6 +14,8 @@ import {
 import { rowToAgentConfig } from '@/lib/agentStore';
 import type { SetNodeData, VariableAssignment, TranscriptPropertyAssignment } from '@/types/setNode';
 import { interpolateVariables, normalizeVariableName, persistExecutionVariables, updateSessionTranscriptMetadata } from '@/lib/setStore';
+import type { ConditionNodeData, LoopNodeData } from '@/types/graphNode';
+import { evaluateConditionNode, GraphGuardTracker, resolveDefaultAgentId } from '@/lib/graphEngine';
 
 // ── Types ──────────────────────────────────────────────────────────────────────
 export interface ChatMessage {
@@ -121,7 +123,7 @@ export function useWorkflowExecutor(projectId: string | null) {
         .from('chat_sessions')
         .upsert({
           id: sId,
-          agent_id: 'agent_1782558058884_2og9p',
+          agent_id: null,
           user_name: `Visitor-${shortId}`,
           is_taken_over: false,
           last_interaction: new Date().toISOString()
@@ -311,6 +313,7 @@ export function useWorkflowExecutor(projectId: string | null) {
 
     let node = firstNode;
     let capturedInput = "";
+    const guard = new GraphGuardTracker();
 
     while (true) {
       await sleep(500);
@@ -320,6 +323,16 @@ export function useWorkflowExecutor(projectId: string | null) {
         setRunState("waiting");
         await sleep(1000);
         continue;
+      }
+
+      const guardCheck = guard.recordStep(node.id, node.type);
+      if (!guardCheck.allowed) {
+        console.warn('[useWorkflowExecutor] Graph guard triggered:', guardCheck.message);
+        addChat({
+          role: "bot",
+          text: `⚠️ ${guardCheck.message || "Workflow stopped due to loop limit."}`,
+        });
+        break;
       }
 
       // ── Agent Node ──────────────────────────────────────────────────────────
@@ -714,6 +727,30 @@ export function useWorkflowExecutor(projectId: string | null) {
         continue;
       }
 
+      // ── Condition (If / Else) Node Handling ───────────────────────────────
+      if (node.type === "condition") {
+        const condNode = node as unknown as ConditionNodeData;
+        const branch = evaluateConditionNode(condNode.config, globalVariablesRef.current);
+        const { node: nextNode, deadEnd } = findNextNode(node.id, branch);
+        if (deadEnd || !nextNode) break;
+        node = nextNode;
+        continue;
+      }
+
+      // ── Bounded Loop Node Handling ────────────────────────────────────────
+      if (node.type === "loop") {
+        const loopNode = node as unknown as LoopNodeData;
+        const evalResult = guard.evaluateLoop(node.id, loopNode.config, globalVariablesRef.current);
+        const currentSessionId = agentSessionIdRef.current || dbSessionIdRef.current;
+        if (currentSessionId && evalResult.handle === "loop") {
+          await persistExecutionVariables(currentSessionId, globalVariablesRef.current);
+        }
+        const { node: nextNode, deadEnd } = findNextNode(node.id, evalResult.handle);
+        if (deadEnd || !nextNode) break;
+        node = nextNode;
+        continue;
+      }
+
       // Auto-advance
       const { node: nextNode, deadEnd } = findNextNode(node.id);
       if (deadEnd || !nextNode) break;
@@ -738,8 +775,11 @@ export function useWorkflowExecutor(projectId: string | null) {
 
     setLoading(true);
     try {
-      const agentIds = Object.keys(agentsMap);
-      const agentId = agentIds.length > 0 ? agentIds[0] : 'agent_1782558058884_2og9p';
+      const agentId = resolveDefaultAgentId(agentsMap);
+      if (!agentId) {
+        addChat({ role: "bot", text: "No AI agent is configured for this workflow yet." });
+        return;
+      }
       const allSelectionsCtx = globalContextRef.current.join(", ");
 
       const agentRes = await fetch("/api/chat/agent", {

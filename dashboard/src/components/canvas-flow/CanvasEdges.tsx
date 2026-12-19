@@ -22,6 +22,20 @@ import {
   AG_EXIT_ROW_H,
   AG_EXIT_ROW_GAP,
 } from './AgentNode';
+import {
+  COND_NODE_WIDTH,
+  COND_NODE_HEADER_H,
+  COND_NODE_BODY_H,
+  COND_ROW_H,
+  COND_ROW_GAP,
+} from './ConditionNode';
+import {
+  LOOP_NODE_WIDTH,
+  LOOP_NODE_HEADER_H,
+  LOOP_NODE_BODY_H,
+  LOOP_ROW_H,
+  LOOP_ROW_GAP,
+} from './LoopNode';
 
 // ── Layout constants ────────────────────────────────────────────────────────────
 export const START_WIDTH  = 138;
@@ -201,6 +215,28 @@ export default function CanvasEdges({
             x1 = sourceNode.position.x + 268;
             y1 = sourceNode.position.y + 38 + 34;
             edgeLabel = 'Next';
+          // ── condition node source port ───────────────────────────────
+          } else if (sourceNode.type === 'condition') {
+            x1 = sourceNode.position.x + COND_NODE_WIDTH;
+            const idx = edge.sourceHandleId === 'false' ? 1 : 0;
+            y1 =
+              sourceNode.position.y +
+              COND_NODE_HEADER_H +
+              COND_NODE_BODY_H +
+              idx * (COND_ROW_H + COND_ROW_GAP) +
+              COND_ROW_H / 2;
+            edgeLabel = edge.sourceHandleId === 'false' ? 'False' : 'True';
+          // ── loop node source port ────────────────────────────────────
+          } else if (sourceNode.type === 'loop') {
+            x1 = sourceNode.position.x + LOOP_NODE_WIDTH;
+            const idx = edge.sourceHandleId === 'done' ? 1 : 0;
+            y1 =
+              sourceNode.position.y +
+              LOOP_NODE_HEADER_H +
+              LOOP_NODE_BODY_H +
+              idx * (LOOP_ROW_H + LOOP_ROW_GAP) +
+              LOOP_ROW_H / 2;
+            edgeLabel = edge.sourceHandleId === 'done' ? 'Done' : 'Loop';
           // ── carousel node source port ─────────────────────────────────
           } else if (sourceNode.type === 'carousel') {
             x1 = sourceNode.position.x + 268;
@@ -242,6 +278,12 @@ export default function CanvasEdges({
         } else if (targetNode.type === 'set') {
           x2 = targetNode.position.x;
           y2 = targetNode.position.y + 38 + 34;
+        } else if (targetNode.type === 'condition') {
+          x2 = targetNode.position.x;
+          y2 = targetNode.position.y + COND_NODE_HEADER_H + COND_NODE_BODY_H / 2;
+        } else if (targetNode.type === 'loop') {
+          x2 = targetNode.position.x;
+          y2 = targetNode.position.y + LOOP_NODE_HEADER_H + LOOP_NODE_BODY_H / 2;
         } else {
           x2 = targetNode.position.x;
           y2 = targetNode.position.y + MSG_DEFAULT_CENTER_Y;

@@ -22,6 +22,8 @@ import { MessageNodeData } from "./MessageNode";
 import { ApiNodeData } from "./ApiNode";
 import type { SetNodeData, VariableAssignment, TranscriptPropertyAssignment } from "@/types/setNode";
 import { interpolateVariables, normalizeVariableName, persistExecutionVariables, updateSessionTranscriptMetadata } from "@/lib/setStore";
+import type { ConditionNodeData, LoopNodeData } from "@/types/graphNode";
+import { evaluateConditionNode, GraphGuardTracker } from "@/lib/graphEngine";
 import type { AgentConfig } from "@/types/agent";
 import { useChatTheme } from "./ChatDesignPanel";
 import { supabase } from "@/lib/supabase";
@@ -438,10 +440,21 @@ export default function RunModal({
 
     let node: any = firstNode;
     let capturedInput = "";
+    const guard = new GraphGuardTracker();
 
     while (true) {
       setCurrentNode(node);
       await sleep(500);
+
+      const guardCheck = guard.recordStep(node.id, node.type);
+      if (!guardCheck.allowed) {
+        addLog("warn", `[Graph Guard] ${guardCheck.message}`);
+        addChat({
+          role: "bot",
+          text: `⚠️ ${guardCheck.message || "Workflow stopped due to loop limit."}`,
+        });
+        break;
+      }
 
       // ── Agent node handling ────────────────────────────────────────────
       if ((node as unknown as { type: string }).type === "agent") {
@@ -1175,6 +1188,41 @@ export default function RunModal({
         }
 
         if (deadEnd || !nextNode) break;
+        node = nextNode;
+        continue;
+      }
+
+      // ── Condition (If / Else) Node Handling ──────────────────────────────
+      if (node.type === "condition") {
+        const condNode = node as unknown as ConditionNodeData;
+        const branch = evaluateConditionNode(condNode.config, globalVariablesRef.current);
+        addLog("info", `[Condition Node] "${condNode.label || "If/Else"}" evaluated → ${branch.toUpperCase()}`);
+        const { node: nextNode, deadEnd } = findNextNode(node.id, branch);
+        if (deadEnd || !nextNode) {
+          addLog("warn", `[Condition Node] No edge wired for "${branch.toUpperCase()}" branch. Flow stopped.`);
+          break;
+        }
+        node = nextNode;
+        continue;
+      }
+
+      // ── Bounded Loop Node Handling ───────────────────────────────────────
+      if (node.type === "loop") {
+        const loopNode = node as unknown as LoopNodeData;
+        const evalResult = guard.evaluateLoop(node.id, loopNode.config, globalVariablesRef.current);
+        addLog(
+          "info",
+          `[Loop Node] "${loopNode.label || "Bounded Loop"}" → ${evalResult.handle.toUpperCase()} (iteration ${evalResult.iteration}, reason: ${evalResult.reason})`
+        );
+        const targetExecSessId = sessionIdRef.current || execSessionIdRef.current;
+        if (targetExecSessId && evalResult.handle === "loop") {
+          await persistExecutionVariables(targetExecSessId, globalVariablesRef.current);
+        }
+        const { node: nextNode, deadEnd } = findNextNode(node.id, evalResult.handle);
+        if (deadEnd || !nextNode) {
+          addLog("warn", `[Loop Node] No edge wired for "${evalResult.handle.toUpperCase()}" port. Flow stopped.`);
+          break;
+        }
         node = nextNode;
         continue;
       }

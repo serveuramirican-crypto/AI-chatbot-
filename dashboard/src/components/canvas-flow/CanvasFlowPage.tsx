@@ -88,6 +88,23 @@ import ApiConfigModal from "./ApiConfigModal"
 import SetNode, { SET_NODE_WIDTH, SET_NODE_HEADER_H, SET_NODE_BODY_H } from "./SetNode"
 import SetSettingsPanel from "./SetSettingsPanel"
 import type { SetNodeData } from "@/types/setNode"
+import ConditionNode, {
+  COND_NODE_WIDTH,
+  COND_NODE_HEADER_H,
+  COND_NODE_BODY_H,
+  COND_ROW_H,
+  COND_ROW_GAP,
+} from "./ConditionNode"
+import ConditionSettingsPanel from "./ConditionSettingsPanel"
+import LoopNode, {
+  LOOP_NODE_WIDTH,
+  LOOP_NODE_HEADER_H,
+  LOOP_NODE_BODY_H,
+  LOOP_ROW_H,
+  LOOP_ROW_GAP,
+} from "./LoopNode"
+import LoopSettingsPanel from "./LoopSettingsPanel"
+import type { ConditionNodeData, LoopNodeData } from "@/types/graphNode"
 
 // ── Types ─────────────────────────────────────────────────────────────────────
 type FlowNode =
@@ -97,6 +114,8 @@ type FlowNode =
   | CarouselNodeData
   | ApiNodeData
   | SetNodeData
+  | ConditionNodeData
+  | LoopNodeData
 
 interface Point {
   x: number
@@ -777,6 +796,49 @@ function CanvasFlowPageInner() {
         return
       }
 
+      if (actionType === "condition") {
+        const newNode: ConditionNodeData = {
+          id: `cond_${Date.now()}`,
+          type: "condition",
+          label: "If / Else",
+          config: {
+            logic: "AND",
+            rules: [],
+          },
+          position,
+        }
+        const isFirstNode = nodesRef.current.length === 0
+        setNodes((prev) => [...prev, newNode])
+        setActiveNodeId(newNode.id)
+
+        if (isFirstNode) {
+          setEdges((prev) => [...prev, { id: generateId(), from: "start", to: newNode.id }])
+        }
+        return
+      }
+
+      if (actionType === "loop") {
+        const newNode: LoopNodeData = {
+          id: `loop_${Date.now()}`,
+          type: "loop",
+          label: "Bounded Loop",
+          config: {
+            maxIterations: 3,
+            maxDurationMs: 30000,
+            counterVariable: "loop_iteration",
+          },
+          position,
+        }
+        const isFirstNode = nodesRef.current.length === 0
+        setNodes((prev) => [...prev, newNode])
+        setActiveNodeId(newNode.id)
+
+        if (isFirstNode) {
+          setEdges((prev) => [...prev, { id: generateId(), from: "start", to: newNode.id }])
+        }
+        return
+      }
+
       if (actionType === "Capture") {
         const targetNode = nodesRef.current.find((n) => {
           if (n.type !== "message") return false
@@ -1429,6 +1491,24 @@ function CanvasFlowPageInner() {
                     if (sn.type === "set") {
                       sx = sn.position.x + SET_NODE_WIDTH
                       sy = sn.position.y + SET_NODE_HEADER_H + SET_NODE_BODY_H / 2
+                    } else if (sn.type === "condition") {
+                      const idx = pendingConnection.sourceHandleId === "false" ? 1 : 0
+                      sx = sn.position.x + COND_NODE_WIDTH
+                      sy =
+                        sn.position.y +
+                        COND_NODE_HEADER_H +
+                        COND_NODE_BODY_H +
+                        idx * (COND_ROW_H + COND_ROW_GAP) +
+                        COND_ROW_H / 2
+                    } else if (sn.type === "loop") {
+                      const idx = pendingConnection.sourceHandleId === "done" ? 1 : 0
+                      sx = sn.position.x + LOOP_NODE_WIDTH
+                      sy =
+                        sn.position.y +
+                        LOOP_NODE_HEADER_H +
+                        LOOP_NODE_BODY_H +
+                        idx * (LOOP_ROW_H + LOOP_ROW_GAP) +
+                        LOOP_ROW_H / 2
                     } else {
                       sx = sn.position.x + MSG_WIDTH
                       sy = sn.position.y + (MSG_NODE_HEADER_H + MSG_NODE_BODY_H / 2)
@@ -1683,6 +1763,72 @@ function CanvasFlowPageInner() {
                     data={setNode}
                     isActive={activeNodeId === node.id}
                     connected={isConnectedOut}
+                    hasIncoming={hasIncoming}
+                    onClick={(e) => {
+                      e.stopPropagation()
+                      setActiveNodeId(node.id)
+                    }}
+                    onPortMouseDown={(e, handleId) => handlePortMouseDown(e, node.id, handleId)}
+                    onPortClick={(e, handleId) => handlePortClick(e, node.id, handleId)}
+                  />
+                </div>
+              )
+            } else if (node.type === "condition") {
+              const condNode = node as ConditionNodeData
+              const connectedHandles = new Set(
+                edges.filter((e) => e.from === node.id && e.sourceHandleId).map((e) => e.sourceHandleId!)
+              )
+              const hasIncoming = edges.some((e) => e.to === node.id)
+              return (
+                <div
+                  key={node.id}
+                  className="absolute z-20 cursor-grab active:cursor-grabbing"
+                  style={{ left: node.position.x, top: node.position.y }}
+                  onClick={(e) => e.stopPropagation()}
+                  onMouseDown={(e) => handleNodeMouseDown(e, node.id)}
+                  onMouseUp={() => {
+                    if (isDragging.current && dragSourceRef.current) {
+                      handleConnectionEnd(node.id)
+                    }
+                  }}
+                >
+                  <ConditionNode
+                    data={condNode}
+                    isActive={activeNodeId === node.id}
+                    connectedHandles={connectedHandles}
+                    hasIncoming={hasIncoming}
+                    onClick={(e) => {
+                      e.stopPropagation()
+                      setActiveNodeId(node.id)
+                    }}
+                    onPortMouseDown={(e, handleId) => handlePortMouseDown(e, node.id, handleId)}
+                    onPortClick={(e, handleId) => handlePortClick(e, node.id, handleId)}
+                  />
+                </div>
+              )
+            } else if (node.type === "loop") {
+              const loopNode = node as LoopNodeData
+              const connectedHandles = new Set(
+                edges.filter((e) => e.from === node.id && e.sourceHandleId).map((e) => e.sourceHandleId!)
+              )
+              const hasIncoming = edges.some((e) => e.to === node.id)
+              return (
+                <div
+                  key={node.id}
+                  className="absolute z-20 cursor-grab active:cursor-grabbing"
+                  style={{ left: node.position.x, top: node.position.y }}
+                  onClick={(e) => e.stopPropagation()}
+                  onMouseDown={(e) => handleNodeMouseDown(e, node.id)}
+                  onMouseUp={() => {
+                    if (isDragging.current && dragSourceRef.current) {
+                      handleConnectionEnd(node.id)
+                    }
+                  }}
+                >
+                  <LoopNode
+                    data={loopNode}
+                    isActive={activeNodeId === node.id}
+                    connectedHandles={connectedHandles}
                     hasIncoming={hasIncoming}
                     onClick={(e) => {
                       e.stopPropagation()
@@ -2253,6 +2399,40 @@ function CanvasFlowPageInner() {
                   setNodes((prev) => prev.filter((n) => n.id !== setNode.id))
                   setEdges((prev) =>
                     prev.filter((e) => e.from !== setNode.id && e.to !== setNode.id)
+                  )
+                  setActiveNodeId(null)
+                }}
+              />
+            )
+          } else if (activeNode?.type === "condition") {
+            const condNode = activeNode as ConditionNodeData
+            return (
+              <ConditionSettingsPanel
+                key={condNode.id}
+                data={condNode}
+                onChange={(updated) => handleNodeUpdate(updated)}
+                onClose={() => setActiveNodeId(null)}
+                onDelete={() => {
+                  setNodes((prev) => prev.filter((n) => n.id !== condNode.id))
+                  setEdges((prev) =>
+                    prev.filter((e) => e.from !== condNode.id && e.to !== condNode.id)
+                  )
+                  setActiveNodeId(null)
+                }}
+              />
+            )
+          } else if (activeNode?.type === "loop") {
+            const loopNode = activeNode as LoopNodeData
+            return (
+              <LoopSettingsPanel
+                key={loopNode.id}
+                data={loopNode}
+                onChange={(updated) => handleNodeUpdate(updated)}
+                onClose={() => setActiveNodeId(null)}
+                onDelete={() => {
+                  setNodes((prev) => prev.filter((n) => n.id !== loopNode.id))
+                  setEdges((prev) =>
+                    prev.filter((e) => e.from !== loopNode.id && e.to !== loopNode.id)
                   )
                   setActiveNodeId(null)
                 }}
