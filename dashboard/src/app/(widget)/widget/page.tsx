@@ -5,6 +5,8 @@ import { useSearchParams } from "next/navigation"
 import { supabase } from "@/lib/supabase"
 import { MessageSquare, X, Send, ArrowLeft, ArrowRight, Search, ChevronRight, Bot, MousePointerClick } from "lucide-react"
 import { useWorkflowExecutor } from "@/hooks/useWorkflowExecutor"
+import { useVfWidgetExecutor } from "@/hooks/useVfWidgetExecutor"
+import { DEFAULT_VF_WIDGET_LOGO } from "@/lib/voiceflow/vfWorkflowStore"
 import type { ProductItem } from "@/lib/workflowHelpers"
 
 // ── Proxy helper ───────────────────────────────────────────────────────────────
@@ -169,16 +171,19 @@ function WidgetContent() {
     Map<string, { resolve: (res: any) => void; reject: (err: Error) => void }>
   >(new Map())
 
-  const {
-    messages,
-    loading,
-    runState,
-    isWorkflowActive,
-    handleSend: executorHandleSend,
-    handleButtonClick,
-    handleQuickReply,
-    dbSessionId,
-  } = useWorkflowExecutor(projectId)
+  const canvasExecutor = useWorkflowExecutor(projectId)
+  const vfExecutor = useVfWidgetExecutor()
+
+  const useVf = vfExecutor.isActive
+  const messages = useVf ? vfExecutor.messages : canvasExecutor.messages
+  const loading = useVf ? vfExecutor.loading : canvasExecutor.loading
+  const runState = useVf ? vfExecutor.runState : canvasExecutor.runState
+  const isWorkflowActive = useVf ? true : canvasExecutor.isWorkflowActive
+  const executorHandleSend = useVf ? vfExecutor.handleSend : canvasExecutor.handleSend
+  const handleButtonClick = useVf ? vfExecutor.handleButtonClick : canvasExecutor.handleButtonClick
+  const handleQuickReply = canvasExecutor.handleQuickReply
+  const dbSessionId = canvasExecutor.dbSessionId
+  const launcherLogoUrl = vfExecutor.logoUrl || DEFAULT_VF_WIDGET_LOGO
 
   const getParentOrigin = () => {
     if (typeof document !== "undefined" && document.referrer) {
@@ -680,11 +685,21 @@ function WidgetContent() {
         {/* ── Launcher Button ── */}
         {!open && (
           <button
-            className="w-14 h-14 rounded-full shadow-xl flex items-center justify-center text-white hover:scale-105 transition-transform pointer-events-auto"
+            className="w-14 h-14 rounded-full shadow-xl flex items-center justify-center text-white hover:scale-105 transition-transform pointer-events-auto overflow-hidden border-2 border-white"
             style={{ backgroundColor: settings.color }}
             onClick={() => { setOpen(true); setWidgetTab("messages"); setMessagesView("chat"); }}
+            title="Chat with us"
           >
-            <MessageSquare className="w-6 h-6" />
+            {launcherLogoUrl ? (
+              // eslint-disable-next-line @next/next/no-img-element
+              <img
+                src={launcherLogoUrl}
+                alt="Chat Assistant"
+                className="h-full w-full object-cover"
+              />
+            ) : (
+              <MessageSquare className="w-6 h-6" />
+            )}
           </button>
         )}
       </div>

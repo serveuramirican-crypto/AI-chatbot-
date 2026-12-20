@@ -1,10 +1,14 @@
 "use client"
 
 import React, { useEffect, useState } from "react"
-import { X, CheckCircle2, AlertTriangle, Rocket, Loader2 } from "lucide-react"
+import { X, CheckCircle2, AlertTriangle, Rocket, Loader2, Globe } from "lucide-react"
 import type { VfWorkflow } from "@/types/voiceflow"
 import { validateVfWorkflow } from "@/lib/voiceflow/vfEngine"
-import { loadPublishedVfWorkflow, publishVfWorkflow } from "@/lib/voiceflow/vfWorkflowStore"
+import {
+  DEFAULT_VF_WIDGET_LOGO,
+  loadPublishedVfWorkflow,
+  publishVfWorkflow,
+} from "@/lib/voiceflow/vfWorkflowStore"
 
 interface VfPublishModalProps {
   workflow: VfWorkflow
@@ -20,7 +24,10 @@ export default function VfPublishModal({
   const [publishedSnapshot, setPublishedSnapshot] = useState<VfWorkflow | null>(null)
   const [loadingSnapshot, setLoadingSnapshot] = useState(true)
   const [publishing, setPublishing] = useState(false)
+  const [deployToShopify, setDeployToShopify] = useState(true)
+  const [logoUrl, setLogoUrl] = useState(DEFAULT_VF_WIDGET_LOGO)
   const [error, setError] = useState<string | null>(null)
+  const [deployNote, setDeployNote] = useState<string | null>(null)
 
   const validation = validateVfWorkflow(workflow.nodes, workflow.edges)
 
@@ -34,12 +41,37 @@ export default function VfPublishModal({
     if (!validation.valid) return
     setPublishing(true)
     setError(null)
-    const res = await publishVfWorkflow(workflow)
-    setPublishing(false)
+    setDeployNote(null)
+
+    const res = await publishVfWorkflow(workflow, logoUrl.trim() || DEFAULT_VF_WIDGET_LOGO)
     if (!res.ok) {
+      setPublishing(false)
       setError(res.error || "Publish failed")
       return
     }
+
+    if (deployToShopify && typeof window !== "undefined") {
+      try {
+        const installRes = await fetch("/api/shopify/install-widget", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            host: window.location.origin,
+          }),
+        })
+        const installJson = await installRes.json().catch(() => ({}))
+        if (!installRes.ok) {
+          // Non-fatal: the live widget pointer in Supabase is already updated;
+          // if theme.liquid already has the snippet, the store updates immediately.
+          setDeployNote(
+            installJson.error ||
+              "Published to Supabase widget. Ensure the widget snippet is installed on your Shopify theme."
+          )
+        }
+      } catch {}
+    }
+
+    setPublishing(false)
     onPublished(res.publishedAt || new Date().toISOString())
     onClose()
   }
@@ -95,6 +127,38 @@ export default function VfPublishModal({
             )}
           </div>
 
+          {/* Shopify Widget Deployment */}
+          <div className="rounded-xl border border-zinc-200 bg-zinc-50 p-3.5 space-y-2.5 text-xs">
+            <label className="flex items-center justify-between cursor-pointer">
+              <span className="flex items-center gap-1.5 font-semibold text-zinc-800">
+                <Globe className="h-3.5 w-3.5 text-emerald-600" />
+                Deploy to Shopify Store Widget (Bottom-Right)
+              </span>
+              <input
+                type="checkbox"
+                checked={deployToShopify}
+                onChange={(e) => setDeployToShopify(e.target.checked)}
+                className="rounded border-zinc-300 text-emerald-600"
+              />
+            </label>
+
+            <div className="flex items-center gap-2.5">
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img
+                src={logoUrl || DEFAULT_VF_WIDGET_LOGO}
+                alt="Widget Logo"
+                className="h-9 w-9 rounded-full object-cover border border-zinc-200 bg-white shrink-0"
+              />
+              <input
+                type="url"
+                value={logoUrl}
+                onChange={(e) => setLogoUrl(e.target.value)}
+                placeholder="Widget logo image URL"
+                className="flex-1 rounded-lg border border-zinc-200 bg-white px-2.5 py-1.5 text-[11px] text-zinc-800"
+              />
+            </div>
+          </div>
+
           {/* Draft vs Published comparison */}
           <div className="rounded-xl border border-zinc-200 bg-zinc-50 p-3.5 space-y-2 text-xs">
             <div className="font-semibold text-zinc-700">Version summary</div>
@@ -119,6 +183,12 @@ export default function VfPublishModal({
             </div>
           </div>
 
+          {deployNote && (
+            <div className="rounded-lg bg-amber-50 border border-amber-200 px-3 py-2 text-xs text-amber-800">
+              {deployNote}
+            </div>
+          )}
+
           {error && (
             <div className="rounded-lg bg-red-50 border border-red-200 px-3 py-2 text-xs text-red-700">
               {error}
@@ -141,7 +211,7 @@ export default function VfPublishModal({
             className="flex items-center gap-1.5 rounded-lg bg-[#16A34A] px-4 py-1.5 text-xs font-semibold text-white hover:bg-[#15803D] disabled:opacity-50 transition"
           >
             {publishing && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
-            Publish version
+            Publish &amp; Update Store
           </button>
         </div>
       </div>

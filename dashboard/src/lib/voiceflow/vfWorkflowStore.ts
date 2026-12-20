@@ -116,7 +116,7 @@ export async function listVfWorkflows(): Promise<VfWorkflowMeta[]> {
     }
 
     const drafts: VfWorkflowMeta[] = rows
-      .filter((r) => !r.id.endsWith("_published"))
+      .filter((r) => !r.id.endsWith("_published") && r.id !== VF_ACTIVE_WIDGET_ID)
       .map((r) => ({
         id: r.id,
         name: r.name || "Untitled workflow",
@@ -304,8 +304,15 @@ export async function deleteVfWorkflow(id: string): Promise<void> {
   }
 }
 
-/** Publish a workflow snapshot to `${id}_published`. */
-export async function publishVfWorkflow(wf: VfWorkflow): Promise<{ ok: boolean; publishedAt?: string; error?: string }> {
+export const VF_ACTIVE_WIDGET_ID = "vf_active_widget"
+export const DEFAULT_VF_WIDGET_LOGO =
+  "https://encrypted-tbn0.gstatic.com/images?q=tbn:ANd9GcT4RD_DytxD0n9zOA7C9RtWh0eGxLjJSQyKoyxXCvD2Vw&s=10"
+
+/** Publish a workflow snapshot to `${id}_published` and point the live Shopify widget to it. */
+export async function publishVfWorkflow(
+  wf: VfWorkflow,
+  logoUrl: string = DEFAULT_VF_WIDGET_LOGO
+): Promise<{ ok: boolean; publishedAt?: string; error?: string }> {
   const saved = await saveVfWorkflow(wf)
   if (!saved) {
     return { ok: false, error: "Failed to save draft before publishing." }
@@ -329,6 +336,20 @@ export async function publishVfWorkflow(wf: VfWorkflow): Promise<{ ok: boolean; 
     if (error) {
       return { ok: false, error: error.message }
     }
+
+    // Update live widget pointer so the Shopify storefront widget immediately uses this published workflow
+    await supabase.from("workflows").upsert(
+      {
+        id: VF_ACTIVE_WIDGET_ID,
+        name: wf.name,
+        nodes: [{ activeWorkflowId: publishedId, logoUrl }],
+        edges: [],
+        start_node_pos: { x: 0, y: 0 },
+        updated_at: now,
+      },
+      { onConflict: "id" }
+    )
+
     return { ok: true, publishedAt: now }
   } catch (err: any) {
     return { ok: false, error: err?.message ?? "Unknown publish error" }
