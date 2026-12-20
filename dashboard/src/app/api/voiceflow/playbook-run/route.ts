@@ -21,7 +21,8 @@ async function fetchKnowledgeBaseContext(
   const [{ data: products }, { data: sources }] = await Promise.all([
     supabaseReadOnly
       .from("products")
-      .select("name, price, description, category, size, color, link, status")
+      .select("name, price, description, category, size, color, link, status, shop_domain")
+      .not("shop_domain", "is", null)
       .order("created_at", { ascending: false })
       .limit(50),
     supabaseReadOnly
