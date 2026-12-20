@@ -50,9 +50,11 @@ export default function VfRunDrawer({
 
   const guardRef = useRef<GraphGuardTracker>(new GraphGuardTracker())
   const varsRef = useRef<Record<string, string>>({})
+  const messagesRef = useRef<VfRunMessage[]>([])
   const chatEndRef = useRef<HTMLDivElement>(null)
 
   useEffect(() => {
+    messagesRef.current = messages
     chatEndRef.current?.scrollIntoView({ behavior: "smooth" })
   }, [messages, logs])
 
@@ -99,10 +101,18 @@ export default function VfRunDrawer({
           shopifyCapabilities: sp!.shopifyCapabilities,
         }))
 
+      const currentMsgs = messagesRef.current
       const lastUserMsg =
-        [...messages].reverse().find((m) => m.role === "user")?.text ||
+        [...currentMsgs].reverse().find((m) => m.role === "user")?.text ||
         vars.last_utterance ||
         "Hello"
+      const history = currentMsgs
+        .filter((m) => (m.role === "user" || m.role === "bot") && m.text.trim().length > 0)
+        .slice(-12)
+        .map((m) => ({
+          role: m.role === "bot" ? ("assistant" as const) : ("user" as const),
+          content: m.text,
+        }))
       try {
         const res = await fetch("/api/voiceflow/playbook-run", {
           method: "POST",
@@ -119,6 +129,7 @@ export default function VfRunDrawer({
               .filter(Boolean)
               .join("\n\n"),
             userMessage: lastUserMsg,
+            history: history.length > 1 ? history.slice(0, -1) : undefined,
             variables: vars,
             exitConditions: crewOptions
               ? crewOptions.globalExitConditions
@@ -218,7 +229,7 @@ export default function VfRunDrawer({
       }
       runFrom({
         startNodeId: awaiting.nodeId,
-        initialPortId: "default",
+        initialPortId: awaiting.stayOnNode ? "__stay__" : "default",
         userInput: trimmed,
       })
     } else if (awaiting.mode === "buttons") {

@@ -233,6 +233,7 @@ export interface VfStepAwait {
   buttons?: VfCardButton[]
   saveVariable?: string
   noMatchSupported?: boolean
+  stayOnNode?: boolean
 }
 
 export interface VfEngineCallbacks {
@@ -350,7 +351,10 @@ export async function executeVfGraph(options: {
 
   let currentNodeId: string | null = null
 
-  if (startNodeId && initialPortId) {
+  if (startNodeId && initialPortId === "__stay__") {
+    // Multi-turn conversational node (Playbook / Crew) stays active for the next user turn
+    currentNodeId = startNodeId
+  } else if (startNodeId && initialPortId) {
     // Resuming from a waiting node on a specific output port
     currentNodeId = findNextNodeId(edges, startNodeId, initialPortId)
     if (!currentNodeId) {
@@ -748,6 +752,19 @@ export async function executeVfGraph(options: {
           if (res.reply || res.cartProposal) {
             emitMsg("bot", res.reply || "", { cartProposal: res.cartProposal })
           }
+          // Stay in multi-turn conversation on this Playbook node
+          emitLog("info", "Waiting for user reply in Playbook...", node)
+          return {
+            status: "waiting",
+            awaiting: {
+              nodeId: node.id,
+              mode: "text",
+              saveVariable: "last_utterance",
+              stayOnNode: true,
+            },
+            variables,
+            stepsExecuted: guard.getTotalSteps(),
+          }
         } else {
           emitLog("warn", `Playbook node "${node.label}" has no playbook selected.`, node)
         }
@@ -784,6 +801,19 @@ export async function executeVfGraph(options: {
           }
           if (res.reply || res.cartProposal) {
             emitMsg("bot", res.reply || "", { cartProposal: res.cartProposal })
+          }
+          // Stay in multi-turn conversation on this Crew node
+          emitLog("info", "Waiting for user reply in Crew...", node)
+          return {
+            status: "waiting",
+            awaiting: {
+              nodeId: node.id,
+              mode: "text",
+              saveVariable: "last_utterance",
+              stayOnNode: true,
+            },
+            variables,
+            stepsExecuted: guard.getTotalSteps(),
           }
         } else {
           emitLog("warn", `Crew node "${node.label}" has no Root playbook selected.`, node)

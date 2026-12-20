@@ -20,6 +20,7 @@ export async function POST(req: Request) {
       trigger,
       instructions,
       userMessage,
+      history,
       variables,
       exitConditions,
       systemTools,
@@ -200,8 +201,21 @@ export async function POST(req: Request) {
       headers["X-Title"] = "Voiceflow Version Playbook"
     }
 
+    const historyMessages = Array.isArray(history)
+      ? history
+          .filter(
+            (h: any) =>
+              h &&
+              (h.role === "user" || h.role === "assistant") &&
+              typeof h.content === "string" &&
+              h.content.trim().length > 0
+          )
+          .slice(-10)
+      : []
+
     const currentMessages: any[] = [
       { role: "system", content: systemPrompt },
+      ...historyMessages,
       { role: "user", content: userMessage || "Begin." },
     ]
 
