@@ -42,6 +42,7 @@ export function DataSources() {
   const [uploading, setUploading] = useState(false)
   const [syncingShopify, setSyncingShopify] = useState(false)
   const [syncMessage, setSyncMessage] = useState<string | null>(null)
+  const [syncNeedsReconnect, setSyncNeedsReconnect] = useState(false)
   
   // Product Form states
   const [productName, setProductName] = useState("")
@@ -257,11 +258,13 @@ export function DataSources() {
   async function handleSyncShopify() {
     setSyncingShopify(true)
     setSyncMessage(null)
+    setSyncNeedsReconnect(false)
     try {
       const res = await fetch('/api/shopify/sync-products', { method: 'POST' })
       const data = await res.json()
       if (!res.ok || !data.ok) {
         setSyncMessage(data.error || 'Failed to sync Shopify products.')
+        setSyncNeedsReconnect(Boolean(data.needsReconnect))
       } else {
         setSyncMessage(`Synced ${data.syncedCount} product(s) from ${data.shopDomain}.`)
         await fetchSources()
@@ -331,8 +334,16 @@ export function DataSources() {
       </div>
 
       {syncMessage && (
-        <div className="rounded-md border border-blue-200 bg-blue-50 px-4 py-2 text-xs text-blue-800">
-          {syncMessage}
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-blue-200 bg-blue-50 px-4 py-2 text-xs text-blue-800">
+          <span>{syncMessage}</span>
+          {syncNeedsReconnect && (
+            <a
+              href="/script-generator"
+              className="rounded bg-blue-600 px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-blue-700"
+            >
+              Reconnect Shopify
+            </a>
+          )}
         </div>
       )}
 

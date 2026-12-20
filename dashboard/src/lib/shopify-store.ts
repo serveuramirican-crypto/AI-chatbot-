@@ -30,15 +30,6 @@ export async function getStoredShopifySession(
   const envToken = (process.env.SHOPIFY_ADMIN_ACCESS_TOKEN || "").trim()
   const targetShop = sanitizeShopDomain(requestedShop || config.shopDomain)
 
-  if (envToken && targetShop) {
-    return {
-      tenantId: null,
-      shopDomain: targetShop,
-      accessToken: envToken,
-      source: "env",
-    }
-  }
-
   // 1. Prefer server-side encrypted token in Supabase (multi-tenant ready)
   if (hasTokenEncryptionConfigured()) {
     const admin = getSupabaseAdmin()
@@ -87,6 +78,16 @@ export async function getStoredShopifySession(
     }
   } catch {
     // cookies() unavailable outside Next.js request scope (e.g., unit tests/background jobs)
+  }
+
+  // 3. Fallback to environment variable token
+  if (envToken && targetShop) {
+    return {
+      tenantId: null,
+      shopDomain: targetShop,
+      accessToken: envToken,
+      source: "env",
+    }
   }
 
   return { tenantId: null, shopDomain: targetShop, accessToken: "", source: "none" }
