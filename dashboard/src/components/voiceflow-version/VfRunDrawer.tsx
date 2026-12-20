@@ -32,6 +32,60 @@ interface VfRunDrawerProps {
   onClose: () => void
 }
 
+function formatInlineMarkdown(text: string): React.ReactNode[] {
+  const parts = text.split(/(\*\*[^*]+\*\*|\[[^\]]+\]\([^)]+\))/g)
+  return parts.map((part, i) => {
+    if (part.startsWith("**") && part.endsWith("**") && part.length > 4) {
+      return (
+        <strong key={i} className="font-semibold text-zinc-900">
+          {part.slice(2, -2)}
+        </strong>
+      )
+    }
+    const linkMatch = part.match(/^\[([^\]]+)\]\(([^)]+)\)$/)
+    if (linkMatch) {
+      return (
+        <a
+          key={i}
+          href={linkMatch[2]}
+          target="_blank"
+          rel="noopener noreferrer"
+          className="text-blue-600 underline hover:text-blue-700"
+        >
+          {linkMatch[1]}
+        </a>
+      )
+    }
+    return <React.Fragment key={i}>{part}</React.Fragment>
+  })
+}
+
+function FormattedBotMessage({ text }: { text: string }) {
+  // Normalize inline " - **" or " - Size" list items onto separate lines if the LLM collapsed them
+  const normalized = text
+    .replace(/:\s+-\s+/g, ":\n- ")
+    .replace(/\s+-\s+\*\*/g, "\n- **")
+
+  const lines = normalized.split("\n")
+  return (
+    <div className="space-y-1.5 text-[13px] leading-relaxed text-zinc-800">
+      {lines.map((line, idx) => {
+        const trimmed = line.trim()
+        if (!trimmed) return <div key={idx} className="h-1" />
+        if (trimmed.startsWith("- ") || trimmed.startsWith("• ")) {
+          return (
+            <div key={idx} className="flex items-start gap-2 pl-1">
+              <span className="mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full bg-zinc-400" />
+              <span className="flex-1">{formatInlineMarkdown(trimmed.slice(2))}</span>
+            </div>
+          )
+        }
+        return <p key={idx}>{formatInlineMarkdown(trimmed)}</p>
+      })}
+    </div>
+  )
+}
+
 export default function VfRunDrawer({
   workflowName,
   nodes,
@@ -399,15 +453,15 @@ export default function VfRunDrawer({
             >
               {m.text && (
                 <div
-                  className={`max-w-[85%] rounded-2xl px-3.5 py-2 text-xs leading-relaxed ${
+                  className={`max-w-[85%] rounded-2xl px-3.5 py-2.5 text-[13px] leading-relaxed ${
                     m.role === "user"
-                      ? "bg-blue-600 text-white"
+                      ? "bg-[#2563EB] text-white whitespace-pre-wrap"
                       : m.role === "system"
-                      ? "bg-amber-50 border border-amber-200 text-amber-800 text-center"
-                      : "bg-white border border-zinc-200 text-zinc-800 shadow-xs"
+                      ? "bg-amber-50 border border-amber-200 text-amber-800 text-center text-xs"
+                      : "bg-[#F4F4F5] text-zinc-900"
                   }`}
                 >
-                  {m.text}
+                  {m.role === "bot" ? <FormattedBotMessage text={m.text} /> : m.text}
                 </div>
               )}
 
