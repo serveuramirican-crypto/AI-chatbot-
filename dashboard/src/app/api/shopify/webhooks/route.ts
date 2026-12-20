@@ -7,6 +7,10 @@ import {
 } from "@/lib/shopify"
 import { clearStoredShopifySession } from "@/lib/shopify-store"
 import { getSupabaseAdmin } from "@/lib/supabase-server"
+import {
+  deleteShopifyProductFromWebhook,
+  upsertSingleShopifyProductFromWebhook,
+} from "@/lib/shopify-sync"
 
 const processedWebhookMemory = new Set<string>()
 const MAX_MEMORY_WEBHOOK_IDS = 1000
@@ -87,6 +91,14 @@ export async function POST(req: NextRequest) {
           .update({ status: "uninstalled", updated_at: new Date().toISOString() })
           .eq("id", tenantId)
       }
+    } else if (topic === "products/create" || topic === "products/update") {
+      const payload = JSON.parse(rawBody)
+      await upsertSingleShopifyProductFromWebhook(shopDomain, payload, tenantId)
+      status = "processed"
+    } else if (topic === "products/delete") {
+      const payload = JSON.parse(rawBody)
+      await deleteShopifyProductFromWebhook(shopDomain, payload?.handle)
+      status = "processed"
     } else if (
       topic === "orders/create" ||
       topic === "orders/paid" ||

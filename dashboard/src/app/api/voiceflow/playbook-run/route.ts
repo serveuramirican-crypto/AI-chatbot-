@@ -1,11 +1,79 @@
 import { NextResponse } from "next/server"
-import { supabaseServer } from "@/lib/supabase-server"
+import { supabaseServer, supabaseReadOnly } from "@/lib/supabase-server"
 import {
   SHOPIFY_AGENT_TOOL_NAMES,
   SHOPIFY_CAPABILITY_IDS,
   executeShopifyAgentTool,
   resolveEnabledShopifyTools,
 } from "@/lib/shopify-agent-tools"
+
+async function fetchKnowledgeBaseContext(
+  userMessage: string,
+  maxChunks: number,
+  showSourceUrls: boolean
+): Promise<string> {
+  const limit = Math.min(Math.max(Number(maxChunks) || 10, 1), 25)
+  const keywords = (userMessage || "")
+    .toLowerCase()
+    .split(/[\s,?.!]+/)
+    .filter((w) => w.length >= 2)
+
+  const [{ data: products }, { data: sources }] = await Promise.all([
+    supabaseReadOnly
+      .from("products")
+      .select("name, price, description, category, size, color, link, status")
+      .order("created_at", { ascending: false })
+      .limit(50),
+    supabaseReadOnly
+      .from("knowledge_sources")
+      .select("type, source_path, metadata, status")
+      .eq("status", "active")
+      .limit(20),
+  ])
+
+  const sections: string[] = []
+
+  if (products && products.length > 0) {
+    const scored = products
+      .map((p: any) => {
+        const hay = `${p.name || ""} ${p.category || ""} ${p.description || ""} ${p.color || ""} ${p.size || ""}`.toLowerCase()
+        const score = keywords.reduce((acc, kw) => (hay.includes(kw) ? acc + 1 : acc), 0)
+        return { p, score }
+      })
+      .sort((a, b) => b.score - a.score)
+
+    // Always include top matches, or top catalog items if query is general
+    const selected = scored.slice(0, limit).map(({ p }) => p)
+    const productLines = selected.map((p: any, idx: number) => {
+      const parts = [
+        `${idx + 1}. ${p.name} | Price: ${p.price ?? "N/A"} | Status: ${p.status || "active"}`,
+        p.category ? `Category: ${p.category}` : "",
+        p.size ? `Sizes: ${p.size}` : "",
+        p.color ? `Colors: ${p.color}` : "",
+        p.description ? `Details: ${p.description}` : "",
+        showSourceUrls && p.link ? `URL: ${p.link}` : "",
+      ].filter(Boolean)
+      return parts.join("\n   ")
+    })
+    sections.push(`### KNOWLEDGE BASE PRODUCTS (${selected.length})\n${productLines.join("\n")}`)
+  }
+
+  if (sources && sources.length > 0) {
+    const sourceLines = sources
+      .slice(0, 8)
+      .map((s: any) => {
+        if (s.type === "text" && s.metadata?.content) {
+          return `- ${s.source_path}: ${String(s.metadata.content).slice(0, 400)}`
+        }
+        return `- ${s.source_path} (${s.type})`
+      })
+    if (sourceLines.length > 0) {
+      sections.push(`### KNOWLEDGE BASE DOCUMENTS\n${sourceLines.join("\n")}`)
+    }
+  }
+
+  return sections.join("\n\n")
+}
 
 export async function POST(req: Request) {
   try {
@@ -43,6 +111,10 @@ export async function POST(req: Request) {
     let finalName: string = reqPlaybookName || ""
     let finalTools: string[] = Array.isArray(reqTools) ? reqTools : []
     let finalShopifyCaps: string[] = Array.isArray(reqShopifyCaps) ? reqShopifyCaps : []
+    let finalSystemTools: Record<string, boolean> =
+      systemTools && typeof systemTools === "object" ? systemTools : {}
+    let finalSystemToolConfigs: Record<string, any> =
+      systemToolConfigs && typeof systemToolConfigs === "object" ? systemToolConfigs : {}
 
     // Look up persisted playbook in Supabase `agents` if needed
     if (playbookId) {
@@ -68,6 +140,12 @@ export async function POST(req: Request) {
         }
         if (finalShopifyCaps.length === 0 && Array.isArray(kb.shopifyCapabilities)) {
           finalShopifyCaps = kb.shopifyCapabilities
+        }
+        if (Object.keys(finalSystemTools).length === 0 && kb.systemTools) {
+          finalSystemTools = kb.systemTools
+        }
+        if (Object.keys(finalSystemToolConfigs).length === 0 && kb.systemToolConfigs) {
+          finalSystemToolConfigs = kb.systemToolConfigs
         }
         if (!reqModel && row.model_id) {
           const [, ...rest] = String(row.model_id).split(":")
@@ -140,15 +218,29 @@ export async function POST(req: Request) {
         : ""
 
     const enabledToolsDesc =
-      systemTools && typeof systemTools === "object"
-        ? Object.entries(systemTools)
+      Object.keys(finalSystemTools).length > 0
+        ? Object.entries(finalSystemTools)
             .filter(([, enabled]) => Boolean(enabled))
             .map(([key]) => {
-              const trig = systemToolConfigs?.[key]?.trigger
+              const trig = finalSystemToolConfigs?.[key]?.trigger
               return trig ? `- ${key}: ${trig}` : `- ${key}`
             })
             .join("\n")
         : ""
+
+    const toolCallsExecuted: string[] = []
+    let kbContextSection = ""
+    if (finalSystemTools.knowledge_base) {
+      const kbCfg = finalSystemToolConfigs?.knowledge_base ?? {}
+      kbContextSection = await fetchKnowledgeBaseContext(
+        userMessage || "",
+        kbCfg.maxChunks ?? 10,
+        Boolean(kbCfg.showSourceUrls)
+      )
+      if (kbContextSection) {
+        toolCallsExecuted.push("knowledge_base")
+      }
+    }
 
     const crewSection =
       Array.isArray(subPlaybooks) && subPlaybooks.length > 0
@@ -180,6 +272,7 @@ export async function POST(req: Request) {
       finalInstructions || "You are a helpful AI assistant.",
       crewSection,
       shopifyGuidance,
+      kbContextSection,
       enabledToolsDesc ? `Enabled system tools:\n${enabledToolsDesc}` : "",
       `Current workflow variables:\n${varSummary}`,
       exitDesc,
@@ -219,7 +312,6 @@ export async function POST(req: Request) {
       { role: "user", content: userMessage || "Begin." },
     ]
 
-    const toolCallsExecuted: string[] = []
     let finalReply = ""
 
     // Bounded tool-calling loop (up to 5 rounds)

@@ -53,6 +53,7 @@ import VfRunDrawer from "./VfRunDrawer"
 import VfPublishModal from "./VfPublishModal"
 import VfConnectorMenu from "./VfConnectorMenu"
 import VfPlaybookModal from "./VfPlaybookModal"
+import { DataSources } from "@/components/knowledge-base/DataSources"
 import { supabase } from "@/lib/supabase"
 
 const DEFAULT_LABELS: Record<VfNodeType, string> = {
@@ -884,7 +885,14 @@ export default function VfWorkspace() {
             <h1 className="text-xl font-bold text-zinc-900 capitalize">
               {activeSection.replace("_", " ")}
             </h1>
-            {activeSection === "variables" ? (
+            {activeSection === "knowledge_base" ? (
+              <div className="space-y-4">
+                <p className="text-xs text-zinc-600">
+                  Manage your Knowledge Base products &amp; documents. Click <strong>Sync from Shopify</strong> to pull all store products automatically.
+                </p>
+                <DataSources />
+              </div>
+            ) : activeSection === "variables" ? (
               <div className="rounded-xl border border-zinc-200 p-4 space-y-3">
                 <p className="text-xs text-zinc-600">
                   Shared workflow variables from your Supabase <code>workflow_variables</code> table:

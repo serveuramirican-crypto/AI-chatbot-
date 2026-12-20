@@ -16,7 +16,7 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Textarea } from "@/components/ui/textarea"
-import { FileText, Link as LinkIcon, Table, AlignLeft, Puzzle, Plus, Loader2, Package, Pencil } from "lucide-react"
+import { FileText, Link as LinkIcon, Table, AlignLeft, Puzzle, Plus, Loader2, Package, Pencil, RefreshCw } from "lucide-react"
 
 type DataSource = {
   id: string
@@ -40,6 +40,8 @@ export function DataSources() {
   const [textInput, setTextInput] = useState("")
   const [file, setFile] = useState<File | null>(null)
   const [uploading, setUploading] = useState(false)
+  const [syncingShopify, setSyncingShopify] = useState(false)
+  const [syncMessage, setSyncMessage] = useState<string | null>(null)
   
   // Product Form states
   const [productName, setProductName] = useState("")
@@ -252,10 +254,41 @@ export function DataSources() {
     setUploading(false)
   }
 
+  async function handleSyncShopify() {
+    setSyncingShopify(true)
+    setSyncMessage(null)
+    try {
+      const res = await fetch('/api/shopify/sync-products', { method: 'POST' })
+      const data = await res.json()
+      if (!res.ok || !data.ok) {
+        setSyncMessage(data.error || 'Failed to sync Shopify products.')
+      } else {
+        setSyncMessage(`Synced ${data.syncedCount} product(s) from ${data.shopDomain}.`)
+        await fetchSources()
+      }
+    } catch (err: any) {
+      setSyncMessage(err?.message || 'Network error syncing Shopify.')
+    } finally {
+      setSyncingShopify(false)
+    }
+  }
+
   return (
     <div className="space-y-6">
-      <div className="flex justify-between items-center">
+      <div className="flex flex-wrap justify-between items-center gap-3">
         <h2 className="text-lg font-medium">Your Data Sources</h2>
+
+        <div className="flex items-center gap-2">
+          <Button
+            type="button"
+            variant="outline"
+            disabled={syncingShopify}
+            onClick={handleSyncShopify}
+            className="gap-2"
+          >
+            <RefreshCw className={`h-4 w-4 ${syncingShopify ? 'animate-spin' : ''}`} />
+            {syncingShopify ? 'Syncing Shopify...' : 'Sync from Shopify'}
+          </Button>
         
         <DropdownMenu>
           <DropdownMenuTrigger className="inline-flex items-center justify-center rounded-md bg-slate-900 px-4 py-2 text-sm font-medium text-slate-50 hover:bg-slate-900/90 transition-colors">
@@ -294,7 +327,14 @@ export function DataSources() {
             </DropdownMenuGroup>
           </DropdownMenuContent>
         </DropdownMenu>
+        </div>
       </div>
+
+      {syncMessage && (
+        <div className="rounded-md border border-blue-200 bg-blue-50 px-4 py-2 text-xs text-blue-800">
+          {syncMessage}
+        </div>
+      )}
 
       <div className="rounded-md border">
         {loading ? (
