@@ -40,14 +40,20 @@ export async function getStoredShopifySession(
   }
 
   // 1. Prefer server-side encrypted token in Supabase (multi-tenant ready)
-  if (targetShop && hasTokenEncryptionConfigured()) {
+  if (hasTokenEncryptionConfigured()) {
     const admin = getSupabaseAdmin()
     if (admin) {
-      const { data, error } = await admin
+      let query = admin
         .from("shopify_connections")
         .select("tenant_id, shop_domain, access_token_encrypted")
-        .eq("shop_domain", targetShop)
-        .maybeSingle()
+
+      if (targetShop) {
+        query = query.eq("shop_domain", targetShop)
+      } else {
+        query = query.order("updated_at", { ascending: false }).limit(1)
+      }
+
+      const { data, error } = await query.maybeSingle()
 
       if (!error && data?.access_token_encrypted) {
         try {

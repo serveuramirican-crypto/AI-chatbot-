@@ -162,6 +162,63 @@ export async function searchShopifyProducts(
     mapProductNode(node, shopDomain)
   )
 
+  // Fallback: if Shopify's query filter returned 0 items, fetch catalog and match keywords locally
+  if (products.length === 0 && searchQuery) {
+    const fallbackGql = await shopifyGraphQL<{
+      products: { edges: Array<{ node: GraphQLProductNode }> }
+    }>(
+      shopDomain,
+      accessToken,
+      `query SearchShopifyProductsFallback($first: Int!) {
+        products(first: $first) {
+          edges {
+            node {
+              id
+              title
+              handle
+              description
+              productType
+              onlineStoreUrl
+              featuredImage { url }
+              priceRangeV2 {
+                minVariantPrice { amount currencyCode }
+                maxVariantPrice { amount currencyCode }
+              }
+              variants(first: 20) {
+                edges {
+                  node {
+                    id
+                    title
+                    price
+                    availableForSale
+                    selectedOptions { name value }
+                    image { url }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }`,
+      { first: 25 }
+    )
+
+    if (fallbackGql.ok && fallbackGql.data?.products) {
+      const all = fallbackGql.data.products.edges.map(({ node }) =>
+        mapProductNode(node, shopDomain)
+      )
+      const tokens = searchQuery
+        .toLowerCase()
+        .split(/\s+/)
+        .filter((t) => t.length >= 2)
+      const matched = all.filter((p) => {
+        const hay = `${p.title} ${p.handle} ${p.productType} ${p.description}`.toLowerCase()
+        return tokens.some((t) => hay.includes(t))
+      })
+      products = matched.slice(0, limit)
+    }
+  }
+
   if (params.availableOnly) {
     products = products.filter((p) =>
       p.variants.some((v) => v.availableForSale)
