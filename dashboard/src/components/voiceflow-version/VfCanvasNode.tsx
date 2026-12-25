@@ -122,7 +122,13 @@ export function getOutputPortPos(
       }
       y += 10 + 1 // 10px bottom pad + 1px divider
     }
-    y += 8 // bottom margin
+    y += 8 // bottom margin (mb-2 on inner cards container)
+    if (d.bottomMessage) {
+      if (portId === "default") {
+        return { x: node.position.x + VF_CARD_NODE_WIDTH, y: y + 21 }
+      }
+      y += 42 + 8 // h-[42px] + mb-2
+    }
     if (d.noMatchEnabled) {
       if (portId === "no_match") {
         return { x: node.position.x + VF_CARD_NODE_WIDTH, y: y + VF_PORT_ROW_H / 2 }
@@ -534,7 +540,7 @@ export default function VfCanvasNode({
           <span className="truncate">
             {node.label || (node.type === "carousel" ? "Carousel" : "Card")}
           </span>
-          {!hasButtonOrExtraPorts && (
+          {!hasButtonOrExtraPorts && !d.bottomMessage && (
             <button
               type="button"
               onMouseDown={(e) => {
@@ -660,7 +666,7 @@ export default function VfCanvasNode({
               e.stopPropagation()
               onSelectNode(node.id, "bottomMessage")
             }}
-            className={`mx-2 mb-2 h-[42px] rounded-lg border bg-white px-2.5 flex items-center justify-between gap-2 cursor-pointer transition ${
+            className={`relative mx-2 mb-2 h-[42px] rounded-lg border bg-white px-2.5 flex items-center justify-between gap-2 cursor-pointer transition ${
               isSelected && selectedSubStep === "bottomMessage"
                 ? "border-blue-500 ring-1 ring-blue-500"
                 : "border-zinc-200 hover:border-zinc-300"
@@ -679,6 +685,15 @@ export default function VfCanvasNode({
                 ? d.bottomMessage.promptText?.trim()
                 : d.bottomMessage.text?.trim()) || "Enter message"}
             </span>
+            <button
+              type="button"
+              onMouseDown={(e) => {
+                e.stopPropagation()
+                onStartConnect(e, node.id, "default")
+              }}
+              title="Drag to connect"
+              className="absolute -right-[16px] top-1/2 -translate-y-1/2 h-3.5 w-3.5 rounded-full bg-white border-2 border-zinc-400 hover:border-blue-500 hover:scale-125 transition-transform cursor-crosshair z-10"
+            />
           </div>
         )}
 

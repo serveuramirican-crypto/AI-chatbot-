@@ -61,6 +61,7 @@ export function getNodeOutputPorts(node: VfNode): VfPort[] {
         label: b.label || "Button",
         kind: "button",
       }))
+      if (d.bottomMessage) ports.push({ id: "default", label: "Next", kind: "default" })
       if (d.noMatchEnabled) ports.push({ id: "no_match", label: "No match", kind: "no_match" })
       if (d.noReplyEnabled) ports.push({ id: "no_reply", label: "No reply", kind: "no_reply" })
       if (ports.length === 0) ports.push({ id: "default", label: "Next", kind: "default" })
@@ -78,6 +79,7 @@ export function getNodeOutputPorts(node: VfNode): VfPort[] {
           })
         }
       }
+      if (d.bottomMessage) ports.push({ id: "default", label: "Next", kind: "default" })
       if (d.noMatchEnabled) ports.push({ id: "no_match", label: "No match", kind: "no_match" })
       if (d.noReplyEnabled) ports.push({ id: "no_reply", label: "No reply", kind: "no_reply" })
       if (ports.length === 0) ports.push({ id: "default", label: "Next", kind: "default" })
