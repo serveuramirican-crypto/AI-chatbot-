@@ -152,6 +152,8 @@ export default function VfWorkspace() {
   // Workflows list & active workflow
   const [workflows, setWorkflows] = useState<VfWorkflowMeta[]>([])
   const [activeWorkflow, setActiveWorkflow] = useState<VfWorkflow | null>(null)
+  const activeWorkflowRef = useRef<VfWorkflow | null>(null)
+  activeWorkflowRef.current = activeWorkflow
   const [playbooks, setPlaybooks] = useState<VfPlaybook[]>([])
   const [editingPlaybook, setEditingPlaybook] = useState<{
     pb: VfPlaybook
@@ -687,51 +689,57 @@ export default function VfWorkspace() {
         const dx = (e.clientX - startMouseX) / zoom
         const dy = (e.clientY - startMouseY) / zoom
         const newPos = { x: origX + dx, y: origY + dy }
+        const curWf = activeWorkflowRef.current
+        const dragged = curWf?.nodes.find((n) => n.id === nodeId)
+        if (dragged?.type === "listen" && curWf) {
+          const cursor = toCanvasCoords(e.clientX, e.clientY)
+          const target = curWf.nodes.find((n) => {
+            if (n.id === nodeId || n.type !== "message" || n.data?.attachedListen) return false
+            const hitNodeCenter =
+              newPos.x + 120 >= n.position.x - 16 &&
+              newPos.x + 120 <= n.position.x + 256 &&
+              newPos.y + 30 >= n.position.y - 10 &&
+              newPos.y + 30 <= n.position.y + 115
+            const hitCursor =
+              cursor.x >= n.position.x - 16 &&
+              cursor.x <= n.position.x + 256 &&
+              cursor.y >= n.position.y - 10 &&
+              cursor.y <= n.position.y + 115
+            return hitNodeCenter || hitCursor
+          })
+          setMergeTarget(target ? target.id : null, null)
+        } else if (dragged?.type === "message" && !dragged.data?.attachedListen && curWf) {
+          const cursor = toCanvasCoords(e.clientX, e.clientY)
+          const nodeCenter = { x: newPos.x + 120, y: newPos.y + 30 }
+          const match = curWf.nodes.find((n) => {
+            if (n.id === nodeId) return false
+            if (n.type !== "cards" && n.type !== "carousel") return false
+            const cardsCount = Math.max(1, n.data?.cards?.length ?? 1)
+            const approxH = 90 + cardsCount * 120
+            const inBox = (pt: { x: number; y: number }) =>
+              pt.x >= n.position.x - 20 &&
+              pt.x <= n.position.x + 276 &&
+              pt.y >= n.position.y - 20 &&
+              pt.y <= n.position.y + approxH
+            return inBox(cursor) || inBox(nodeCenter)
+          })
+          if (match) {
+            const cardsCount = Math.max(1, match.data?.cards?.length ?? 1)
+            const midY = match.position.y + (90 + cardsCount * 120) / 2
+            const refY = cursor.y >= match.position.y - 20 ? cursor.y : nodeCenter.y
+            let zone: "top" | "bottom" | null = refY <= midY ? "top" : "bottom"
+            if (zone === "top" && match.data?.topMessage) {
+              zone = match.data?.bottomMessage ? null : "bottom"
+            } else if (zone === "bottom" && match.data?.bottomMessage) {
+              zone = match.data?.topMessage ? null : "top"
+            }
+            setMergeTarget(zone ? match.id : null, zone)
+          } else {
+            setMergeTarget(null, null)
+          }
+        }
         setActiveWorkflow((prev) => {
           if (!prev) return prev
-          const dragged = prev.nodes.find((n) => n.id === nodeId)
-          if (dragged?.type === "listen") {
-            const target = prev.nodes.find(
-              (n) =>
-                n.id !== nodeId &&
-                n.type === "message" &&
-                !n.data?.attachedListen &&
-                newPos.x + 120 >= n.position.x - 16 &&
-                newPos.x + 120 <= n.position.x + 256 &&
-                newPos.y + 30 >= n.position.y - 10 &&
-                newPos.y + 30 <= n.position.y + 115
-            )
-            setMergeTarget(target ? target.id : null, null)
-          } else if (dragged?.type === "message" && !dragged.data?.attachedListen) {
-            const match = prev.nodes.find((n) => {
-              if (n.id === nodeId) return false
-              if (n.type !== "cards" && n.type !== "carousel") return false
-              const cardsCount = Math.max(1, n.data?.cards?.length ?? 1)
-              const approxH = 70 + cardsCount * 110
-              const cx = newPos.x + 120
-              const cy = newPos.y + 30
-              return (
-                cx >= n.position.x - 16 &&
-                cx <= n.position.x + 272 &&
-                cy >= n.position.y - 16 &&
-                cy <= n.position.y + approxH
-              )
-            })
-            if (match) {
-              const cardsCount = Math.max(1, match.data?.cards?.length ?? 1)
-              const midY = match.position.y + (70 + cardsCount * 110) / 2
-              const cy = newPos.y + 30
-              let zone: "top" | "bottom" | null = cy <= midY ? "top" : "bottom"
-              if (zone === "top" && match.data?.topMessage) {
-                zone = match.data?.bottomMessage ? null : "bottom"
-              } else if (zone === "bottom" && match.data?.bottomMessage) {
-                zone = match.data?.topMessage ? null : "top"
-              }
-              setMergeTarget(zone ? match.id : null, zone)
-            } else {
-              setMergeTarget(null, null)
-            }
-          }
           return {
             ...prev,
             nodes: prev.nodes.map((n) =>
@@ -756,13 +764,10 @@ export default function VfWorkspace() {
       if (dragNodeRef.current && pendingMerge) {
         const draggedId = dragNodeRef.current.nodeId
         const { nodeId: targetId, zone } = pendingMerge
-        let mergedSubStep: "listen" | "topMessage" | "bottomMessage" | null = null
-        setActiveWorkflow((prev) => {
-          if (!prev) return prev
-          const draggedNode = prev.nodes.find((n) => n.id === draggedId)
-          if (!draggedNode) return prev
-          if (draggedNode.type === "listen") {
-            mergedSubStep = "listen"
+        const draggedNode = activeWorkflowRef.current?.nodes.find((n) => n.id === draggedId)
+        if (draggedNode?.type === "listen") {
+          setActiveWorkflow((prev) => {
+            if (!prev) return prev
             return {
               ...prev,
               nodes: prev.nodes
@@ -787,10 +792,13 @@ export default function VfWorkspace() {
                 ed.source === draggedId ? { ...ed, source: targetId } : ed
               ),
             }
-          }
-          if (draggedNode.type === "message" && zone) {
-            const key = zone === "top" ? "topMessage" : "bottomMessage"
-            mergedSubStep = key
+          })
+          setSelectedNodeId(targetId)
+          setSelectedSubStep("listen")
+        } else if (draggedNode?.type === "message" && zone) {
+          const key = zone === "top" ? "topMessage" : "bottomMessage"
+          setActiveWorkflow((prev) => {
+            if (!prev) return prev
             return {
               ...prev,
               nodes: prev.nodes
@@ -812,17 +820,18 @@ export default function VfWorkspace() {
                     : n
                 ),
               edges: prev.edges
-                .filter((ed) => ed.source !== draggedId && !(ed.source === targetId && ed.target === draggedId))
+                .filter(
+                  (ed) =>
+                    ed.source !== draggedId &&
+                    !(ed.source === targetId && ed.target === draggedId)
+                )
                 .map((ed) =>
                   ed.target === draggedId ? { ...ed, target: targetId } : ed
                 ),
             }
-          }
-          return prev
-        })
-        if (mergedSubStep) {
+          })
           setSelectedNodeId(targetId)
-          setSelectedSubStep(mergedSubStep)
+          setSelectedSubStep(key)
         }
       }
       setMergeTarget(null, null)

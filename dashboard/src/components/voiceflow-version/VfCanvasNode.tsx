@@ -741,8 +741,7 @@ export default function VfCanvasNode({
         width: VF_NODE_WIDTH,
       }}
       onMouseDown={(e) => onMouseDownNode(e, node.id)}
-      onMouseUp={(e) => {
-        e.stopPropagation()
+      onMouseUp={() => {
         onCompleteConnect(node.id)
       }}
       onClick={(e) => {
