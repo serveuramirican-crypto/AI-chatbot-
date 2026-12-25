@@ -181,6 +181,16 @@ export default function VfWorkspace() {
   const [selectedEdgeId, setSelectedEdgeId] = useState<string | null>(null)
   const [mergeTargetNodeId, setMergeTargetNodeId] = useState<string | null>(null)
   const [mergeZone, setMergeZone] = useState<"top" | "bottom" | null>(null)
+  const mergeTargetRef = useRef<{ nodeId: string; zone: "top" | "bottom" | null } | null>(null)
+
+  const setMergeTarget = useCallback(
+    (nodeId: string | null, zone: "top" | "bottom" | null = null) => {
+      mergeTargetRef.current = nodeId ? { nodeId, zone } : null
+      setMergeTargetNodeId(nodeId)
+      setMergeZone(zone)
+    },
+    []
+  )
 
   // Right drawers / modals
   const [isRunOpen, setIsRunOpen] = useState(false)
@@ -657,7 +667,7 @@ export default function VfWorkspace() {
         if (dragNodeRef.current || panDragRef.current) {
           dragNodeRef.current = null
           panDragRef.current = null
-          setMergeTargetNodeId(null)
+          setMergeTarget(null, null)
         }
         return
       }
@@ -691,15 +701,36 @@ export default function VfWorkspace() {
                 newPos.y + 30 >= n.position.y - 10 &&
                 newPos.y + 30 <= n.position.y + 115
             )
-            setMergeTargetNodeId(target ? target.id : null)
-            setMergeZone(null)
+            setMergeTarget(target ? target.id : null, null)
           } else if (dragged?.type === "message" && !dragged.data?.attachedListen) {
-            const match = findMergeTargetCardNode(
-              { x: newPos.x + 120, y: newPos.y + 30 },
-              nodeId
-            )
-            setMergeTargetNodeId(match ? match.node.id : null)
-            setMergeZone(match ? match.zone : null)
+            const match = prev.nodes.find((n) => {
+              if (n.id === nodeId) return false
+              if (n.type !== "cards" && n.type !== "carousel") return false
+              const cardsCount = Math.max(1, n.data?.cards?.length ?? 1)
+              const approxH = 70 + cardsCount * 110
+              const cx = newPos.x + 120
+              const cy = newPos.y + 30
+              return (
+                cx >= n.position.x - 16 &&
+                cx <= n.position.x + 272 &&
+                cy >= n.position.y - 16 &&
+                cy <= n.position.y + approxH
+              )
+            })
+            if (match) {
+              const cardsCount = Math.max(1, match.data?.cards?.length ?? 1)
+              const midY = match.position.y + (70 + cardsCount * 110) / 2
+              const cy = newPos.y + 30
+              let zone: "top" | "bottom" | null = cy <= midY ? "top" : "bottom"
+              if (zone === "top" && match.data?.topMessage) {
+                zone = match.data?.bottomMessage ? null : "bottom"
+              } else if (zone === "bottom" && match.data?.bottomMessage) {
+                zone = match.data?.topMessage ? null : "top"
+              }
+              setMergeTarget(zone ? match.id : null, zone)
+            } else {
+              setMergeTarget(null, null)
+            }
           }
           return {
             ...prev,
@@ -721,14 +752,17 @@ export default function VfWorkspace() {
     }
 
     const onUp = () => {
-      if (dragNodeRef.current && mergeTargetNodeId) {
+      const pendingMerge = mergeTargetRef.current
+      if (dragNodeRef.current && pendingMerge) {
         const draggedId = dragNodeRef.current.nodeId
-        const targetId = mergeTargetNodeId
-        const zone = mergeZone
-        const draggedNode = activeWorkflow?.nodes.find((n) => n.id === draggedId)
-        if (draggedNode?.type === "listen") {
-          setActiveWorkflow((prev) => {
-            if (!prev) return prev
+        const { nodeId: targetId, zone } = pendingMerge
+        let mergedSubStep: "listen" | "topMessage" | "bottomMessage" | null = null
+        setActiveWorkflow((prev) => {
+          if (!prev) return prev
+          const draggedNode = prev.nodes.find((n) => n.id === draggedId)
+          if (!draggedNode) return prev
+          if (draggedNode.type === "listen") {
+            mergedSubStep = "listen"
             return {
               ...prev,
               nodes: prev.nodes
@@ -742,7 +776,8 @@ export default function VfWorkspace() {
                           attachedListen: {
                             saveVariable: draggedNode.data?.saveVariable || "last_utterance",
                             noReplyEnabled: !!draggedNode.data?.noReplyEnabled,
-                            listenForOtherTriggers: draggedNode.data?.listenForOtherTriggers ?? true,
+                            listenForOtherTriggers:
+                              draggedNode.data?.listenForOtherTriggers ?? true,
                           },
                         },
                       }
@@ -752,13 +787,10 @@ export default function VfWorkspace() {
                 ed.source === draggedId ? { ...ed, source: targetId } : ed
               ),
             }
-          })
-          setSelectedNodeId(targetId)
-          setSelectedSubStep("listen")
-        } else if (draggedNode?.type === "message" && zone) {
-          const key = zone === "top" ? "topMessage" : "bottomMessage"
-          setActiveWorkflow((prev) => {
-            if (!prev) return prev
+          }
+          if (draggedNode.type === "message" && zone) {
+            const key = zone === "top" ? "topMessage" : "bottomMessage"
+            mergedSubStep = key
             return {
               ...prev,
               nodes: prev.nodes
@@ -779,17 +811,21 @@ export default function VfWorkspace() {
                       }
                     : n
                 ),
-              edges: prev.edges.filter(
-                (ed) => ed.source !== draggedId && ed.target !== draggedId
-              ),
+              edges: prev.edges
+                .filter((ed) => ed.source !== draggedId && !(ed.source === targetId && ed.target === draggedId))
+                .map((ed) =>
+                  ed.target === draggedId ? { ...ed, target: targetId } : ed
+                ),
             }
-          })
+          }
+          return prev
+        })
+        if (mergedSubStep) {
           setSelectedNodeId(targetId)
-          setSelectedSubStep(key)
+          setSelectedSubStep(mergedSubStep)
         }
       }
-      setMergeTargetNodeId(null)
-      setMergeZone(null)
+      setMergeTarget(null, null)
       dragNodeRef.current = null
       panDragRef.current = null
       if (connecting) {
@@ -809,15 +845,7 @@ export default function VfWorkspace() {
       window.removeEventListener("mouseup", onUp)
       window.removeEventListener("blur", onUp)
     }
-  }, [
-    zoom,
-    connecting,
-    toCanvasCoords,
-    mergeTargetNodeId,
-    mergeZone,
-    findMergeTargetCardNode,
-    activeWorkflow,
-  ])
+  }, [zoom, connecting, toCanvasCoords, setMergeTarget])
 
   // Keyboard shortcuts (Delete / Duplicate)
   useEffect(() => {

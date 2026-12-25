@@ -302,8 +302,7 @@ export default function VfCanvasNode({
       <div
         style={{ left: node.position.x, top: node.position.y, width: 224 }}
         onMouseDown={(e) => onMouseDownNode(e, node.id)}
-        onMouseUp={(e) => {
-          e.stopPropagation()
+        onMouseUp={() => {
           onCompleteConnect(node.id)
         }}
         onClick={(e) => {
@@ -318,8 +317,7 @@ export default function VfCanvasNode({
       >
         <button
           type="button"
-          onMouseUp={(e) => {
-            e.stopPropagation()
+          onMouseUp={() => {
             onCompleteConnect(node.id)
           }}
           className="absolute -left-2 top-[16px] h-4 w-4 rounded-full bg-white border-2 border-zinc-400 hover:border-blue-500"
@@ -387,8 +385,7 @@ export default function VfCanvasNode({
       <div
         style={{ left: node.position.x, top: node.position.y, width: 256 }}
         onMouseDown={(e) => onMouseDownNode(e, node.id)}
-        onMouseUp={(e) => {
-          e.stopPropagation()
+        onMouseUp={() => {
           onCompleteConnect(node.id)
         }}
         onClick={(e) => {
@@ -403,8 +400,7 @@ export default function VfCanvasNode({
       >
         <button
           type="button"
-          onMouseUp={(e) => {
-            e.stopPropagation()
+          onMouseUp={() => {
             onCompleteConnect(node.id)
           }}
           className="absolute -left-2 top-[16px] h-4 w-4 rounded-full bg-white border-2 border-zinc-400 hover:border-blue-500"
@@ -507,8 +503,7 @@ export default function VfCanvasNode({
       <div
         style={{ left: node.position.x, top: node.position.y, width: VF_CARD_NODE_WIDTH }}
         onMouseDown={(e) => onMouseDownNode(e, node.id)}
-        onMouseUp={(e) => {
-          e.stopPropagation()
+        onMouseUp={() => {
           onCompleteConnect(node.id)
         }}
         onClick={(e) => {
@@ -524,8 +519,7 @@ export default function VfCanvasNode({
         {/* Left input port */}
         <button
           type="button"
-          onMouseUp={(e) => {
-            e.stopPropagation()
+          onMouseUp={() => {
             onCompleteConnect(node.id)
           }}
           title="Connect here"
@@ -768,8 +762,7 @@ export default function VfCanvasNode({
       {/* Left input port */}
       <button
         type="button"
-        onMouseUp={(e) => {
-          e.stopPropagation()
+        onMouseUp={() => {
           onCompleteConnect(node.id)
         }}
         title="Connect here"
