@@ -10,9 +10,15 @@ import {
   AlertTriangle,
   CheckCircle2,
   ShoppingBag,
+  ArrowRight,
+  ArrowLeft,
+  ChevronRight,
+  GalleryHorizontalEnd,
+  CreditCard,
 } from "lucide-react"
 import type {
   VfCardButton,
+  VfCardItem,
   VfEdge,
   VfExecutionLog,
   VfNode,
@@ -82,6 +88,132 @@ function FormattedBotMessage({ text }: { text: string }) {
         }
         return <p key={idx}>{formatInlineMarkdown(trimmed)}</p>
       })}
+    </div>
+  )
+}
+
+function getButtonOpenUrl(btn: VfCardButton): string | null {
+  const fromAction = btn.actions?.find((a) => a.type === "open_url" && a.url?.trim())?.url?.trim()
+  if (fromAction) return fromAction
+  if (btn.action === "url" && btn.url?.trim()) return btn.url.trim()
+  return null
+}
+
+function VfChatCarousel({
+  cards,
+  isCarousel,
+  onCardButtonClick,
+}: {
+  cards: VfCardItem[]
+  isCarousel?: boolean
+  onCardButtonClick: (btn: VfCardButton) => void
+}) {
+  const scrollRef = useRef<HTMLDivElement>(null)
+  const [canScrollLeft, setCanScrollLeft] = useState(false)
+  const [canScrollRight, setCanScrollRight] = useState(cards.length > 1)
+
+  const updateScrollState = () => {
+    const el = scrollRef.current
+    if (!el) return
+    setCanScrollLeft(el.scrollLeft > 4)
+    setCanScrollRight(el.scrollLeft + el.clientWidth < el.scrollWidth - 4)
+  }
+
+  const scrollByAmount = (delta: number) => {
+    scrollRef.current?.scrollBy({ left: delta, behavior: "smooth" })
+  }
+
+  return (
+    <div className="mt-1.5 w-full">
+      {/* Voiceflow-style header indicator (Screenshot 2) */}
+      <div className="mb-1.5 flex items-center gap-1.5 text-[11px] font-medium text-zinc-500">
+        {isCarousel ? (
+          <GalleryHorizontalEnd className="h-3.5 w-3.5 text-zinc-400" />
+        ) : (
+          <CreditCard className="h-3.5 w-3.5 text-zinc-400" />
+        )}
+        <span>{isCarousel ? "Showed a carousel" : "Showed a card"}</span>
+        <ChevronRight className="h-3 w-3 text-zinc-400" />
+      </div>
+
+      <div className="relative">
+        <div
+          ref={scrollRef}
+          onScroll={updateScrollState}
+          className={`flex gap-3 ${
+            isCarousel
+              ? "overflow-x-auto pb-1 scroll-smooth snap-x [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+              : "flex-col"
+          }`}
+        >
+          {cards.map((card) => (
+            <div
+              key={card.id}
+              className={`flex flex-col rounded-xl border border-zinc-200/90 bg-white overflow-hidden shadow-xs ${
+                isCarousel ? "w-[210px] shrink-0 snap-start" : "w-[240px]"
+              }`}
+            >
+              {card.imageUrl && (
+                // eslint-disable-next-line @next/next/no-img-element
+                <img
+                  src={card.imageUrl}
+                  alt={card.title || "Product"}
+                  className="h-[205px] w-full object-cover bg-zinc-100"
+                />
+              )}
+              <div className="flex flex-1 flex-col justify-between gap-2.5 p-3">
+                <div>
+                  <div className="text-[13px] font-semibold text-zinc-900 leading-snug line-clamp-2">
+                    {card.title}
+                  </div>
+                  {card.description && (
+                    <div className="mt-1 text-[12px] text-zinc-500 leading-snug line-clamp-2">
+                      {card.description.replace(/<[^>]+>/g, "")}
+                    </div>
+                  )}
+                </div>
+
+                {(card.buttons ?? []).length > 0 && (
+                  <div className="space-y-1.5 pt-0.5">
+                    {(card.buttons ?? []).map((btn) => (
+                      <button
+                        key={btn.id}
+                        type="button"
+                        onClick={() => onCardButtonClick(btn)}
+                        className="w-full rounded-lg bg-[#EBECEF] hover:bg-[#DFE1E6] px-3 py-2 text-center text-[12px] font-medium text-zinc-900 transition"
+                      >
+                        {btn.label || "See Product"}
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </div>
+            </div>
+          ))}
+        </div>
+
+        {/* Floating Carousel Navigation Arrows (Screenshot 2) */}
+        {isCarousel && cards.length > 1 && canScrollLeft && (
+          <button
+            type="button"
+            onClick={() => scrollByAmount(-222)}
+            aria-label="Previous card"
+            className="absolute left-1.5 top-[90px] z-10 flex h-8 w-8 items-center justify-center rounded-full border border-zinc-200 bg-white/95 text-zinc-700 shadow-md hover:bg-white transition"
+          >
+            <ArrowLeft className="h-4 w-4" />
+          </button>
+        )}
+        {isCarousel && cards.length > 1 && canScrollRight && (
+          <button
+            type="button"
+            onClick={() => scrollByAmount(222)}
+            aria-label="Next card"
+            className="absolute right-1.5 top-[90px] z-10 flex h-8 w-8 items-center justify-center rounded-full border border-zinc-200 bg-white/95 text-zinc-700 shadow-md hover:bg-white transition"
+          >
+            <ArrowRight className="h-4 w-4" />
+          </button>
+        )}
+      </div>
     </div>
   )
 }
@@ -466,37 +598,28 @@ export default function VfRunDrawer({
               )}
 
               {m.cards && m.cards.length > 0 && (
-                <div
-                  className={`mt-1.5 flex gap-2 w-full ${
-                    m.isCarousel ? "overflow-x-auto pb-1" : "flex-col"
-                  }`}
-                >
-                  {m.cards.map((card) => (
-                    <div
-                      key={card.id}
-                      className="min-w-[210px] rounded-xl border border-zinc-200 bg-white overflow-hidden shadow-xs"
-                    >
-                      {card.imageUrl && (
-                        // eslint-disable-next-line @next/next/no-img-element
-                        <img
-                          src={card.imageUrl}
-                          alt={card.title}
-                          className="h-28 w-full object-cover"
-                        />
-                      )}
-                      <div className="p-2.5 space-y-1">
-                        <div className="text-xs font-semibold text-zinc-900">
-                          {card.title}
-                        </div>
-                        {card.description && (
-                          <div className="text-[11px] text-zinc-500">
-                            {card.description}
-                          </div>
-                        )}
-                      </div>
-                    </div>
-                  ))}
-                </div>
+                <VfChatCarousel
+                  cards={m.cards}
+                  isCarousel={m.isCarousel}
+                  onCardButtonClick={(btn) => {
+                    const url = getButtonOpenUrl(btn)
+                    if (url) {
+                      window.open(url, "_blank", "noopener,noreferrer")
+                      const hasEdge =
+                        awaiting &&
+                        edges.some(
+                          (ed) =>
+                            ed.source === awaiting.nodeId &&
+                            ed.sourcePortId === `btn:${btn.id}`
+                        )
+                      const hasControlAction = btn.actions?.some(
+                        (a) => a.type === "go_to_block" || a.type === "end"
+                      )
+                      if (!hasEdge && !hasControlAction) return
+                    }
+                    handleButtonClick(m.id, btn)
+                  }}
+                />
               )}
 
               {m.cartProposal && (
@@ -540,7 +663,7 @@ export default function VfRunDrawer({
                 </div>
               )}
 
-              {m.buttons && m.buttons.length > 0 && (
+              {m.buttons && m.buttons.length > 0 && (!m.cards || m.cards.length === 0) && (
                 <div className="mt-2 flex flex-wrap gap-1.5">
                   {m.buttons.map((b) => {
                     const chosen = m.chosenButtonId === b.id

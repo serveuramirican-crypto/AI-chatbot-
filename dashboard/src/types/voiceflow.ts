@@ -45,11 +45,39 @@ export interface VfPort {
   kind?: "default" | "button" | "path" | "else" | "no_match" | "no_reply" | "failure" | "exit"
 }
 
+export type VfButtonActionType =
+  | "go_to_block"
+  | "go_to_intent"
+  | "call_forward"
+  | "handoff"
+  | "end"
+  | "set_variable"
+  | "open_url"
+  | "tool"
+  | "code"
+  | "component"
+
+export interface VfCardButtonAction {
+  id: string
+  type: VfButtonActionType
+  url?: string
+  targetNodeId?: string
+  variable?: string
+  value?: string
+  intent?: string
+  phone?: string
+  workflowId?: string
+  code?: string
+  toolName?: string
+  handoffMessage?: string
+}
+
 export interface VfCardButton {
   id: string
   label: string
   action?: "path" | "url"
   url?: string
+  actions?: VfCardButtonAction[]
 }
 
 export interface VfCardItem {
@@ -99,6 +127,13 @@ export interface VfHeaderPair {
   value: string
 }
 
+export interface VfAttachedMessage {
+  messageMode?: "scripted" | "prompt"
+  text?: string
+  variants?: string[]
+  promptText?: string
+}
+
 export interface VfNodeData {
   // Start
   triggerDescription?: string
@@ -120,6 +155,8 @@ export interface VfNodeData {
   cards?: VfCardItem[]
   noMatchEnabled?: boolean
   noReplyEnabled?: boolean
+  topMessage?: VfAttachedMessage
+  bottomMessage?: VfAttachedMessage
 
   // Buttons
   buttons?: VfCardButton[]

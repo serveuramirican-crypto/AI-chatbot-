@@ -355,8 +355,35 @@ export async function executeVfGraph(options: {
     // Multi-turn conversational node (Playbook / Crew) stays active for the next user turn
     currentNodeId = startNodeId
   } else if (startNodeId && initialPortId) {
-    // Resuming from a waiting node on a specific output port
-    currentNodeId = findNextNodeId(edges, startNodeId, initialPortId)
+    // Apply any configured button actions (set_variable, go_to_block, end)
+    if (initialPortId.startsWith("btn:")) {
+      const btnId = initialPortId.slice(4)
+      const srcNode = nodes.find((n) => n.id === startNodeId)
+      const allBtns = [
+        ...(srcNode?.data?.buttons ?? []),
+        ...(srcNode?.data?.cards ?? []).flatMap((c) => c.buttons ?? []),
+      ]
+      const clickedBtn = allBtns.find((b) => b.id === btnId)
+      if (clickedBtn?.actions?.length) {
+        for (const act of clickedBtn.actions) {
+          if (act.type === "set_variable" && act.variable) {
+            variables[normalizeVariableName(act.variable)] = interpolateVariables(
+              act.value || "",
+              variables
+            )
+          } else if (act.type === "end") {
+            emitLog("info", "Button End action triggered.", srcNode)
+            return { status: "completed", variables, stepsExecuted: guard.getTotalSteps() }
+          } else if (act.type === "go_to_block" && act.targetNodeId) {
+            currentNodeId = act.targetNodeId
+          }
+        }
+      }
+    }
+    if (!currentNodeId) {
+      // Resuming from a waiting node on a specific output port
+      currentNodeId = findNextNodeId(edges, startNodeId, initialPortId)
+    }
     if (!currentNodeId) {
       emitLog("info", "No outgoing connection from selected branch; workflow ended.")
       return { status: "completed", variables, stepsExecuted: guard.getTotalSteps() }
@@ -458,6 +485,21 @@ export async function executeVfGraph(options: {
       }
 
       case "cards": {
+        const emitAttachedMsg = async (msg?: typeof d.topMessage) => {
+          if (!msg) return
+          let text = ""
+          if (msg.messageMode === "prompt" && msg.promptText) {
+            const p = interpolateVariables(msg.promptText, variables)
+            text = callbacks?.onCallAI ? await callbacks.onCallAI(p, variables) : p
+          } else {
+            const pool = [msg.text || "", ...(msg.variants ?? [])].filter((t) => t.trim().length > 0)
+            const chosen = pool.length > 0 ? pool[Math.floor(Math.random() * pool.length)] : ""
+            text = interpolateVariables(chosen, variables)
+          }
+          if (text.trim()) emitMsg("bot", text)
+        }
+
+        await emitAttachedMsg(d.topMessage)
         const card = d.cards?.[0]
         if (card) {
           const renderedCard: VfCardItem = {
@@ -465,10 +507,11 @@ export async function executeVfGraph(options: {
             title: interpolateVariables(card.title || "", variables),
             description: interpolateVariables(card.description || "", variables),
           }
-          emitMsg("bot", renderedCard.title || "Card", {
+          emitMsg("bot", "", {
             cards: [renderedCard],
             buttons: renderedCard.buttons,
           })
+          await emitAttachedMsg(d.bottomMessage)
           if ((renderedCard.buttons ?? []).length > 0) {
             return {
               status: "waiting",
@@ -482,12 +525,29 @@ export async function executeVfGraph(options: {
               stepsExecuted: guard.getTotalSteps(),
             }
           }
+        } else {
+          await emitAttachedMsg(d.bottomMessage)
         }
         currentNodeId = findNextNodeId(edges, node.id, "default")
         break
       }
 
       case "carousel": {
+        const emitAttachedMsg = async (msg?: typeof d.topMessage) => {
+          if (!msg) return
+          let text = ""
+          if (msg.messageMode === "prompt" && msg.promptText) {
+            const p = interpolateVariables(msg.promptText, variables)
+            text = callbacks?.onCallAI ? await callbacks.onCallAI(p, variables) : p
+          } else {
+            const pool = [msg.text || "", ...(msg.variants ?? [])].filter((t) => t.trim().length > 0)
+            const chosen = pool.length > 0 ? pool[Math.floor(Math.random() * pool.length)] : ""
+            text = interpolateVariables(chosen, variables)
+          }
+          if (text.trim()) emitMsg("bot", text)
+        }
+
+        await emitAttachedMsg(d.topMessage)
         const cards = (d.cards ?? []).map((c) => ({
           ...c,
           title: interpolateVariables(c.title || "", variables),
@@ -501,6 +561,7 @@ export async function executeVfGraph(options: {
             buttons: allBtns,
           })
         }
+        await emitAttachedMsg(d.bottomMessage)
         if (allBtns.length > 0) {
           return {
             status: "waiting",

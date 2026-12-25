@@ -15,14 +15,13 @@ import {
 } from "lucide-react"
 import type { ConditionOperator } from "@/types/graphNode"
 import type {
-  VfCardButton,
-  VfCardItem,
   VfConditionPath,
   VfNode,
   VfNodeData,
   VfPlaybook,
   VfWorkflowMeta,
 } from "@/types/voiceflow"
+import VfCardCarouselEditor from "./VfCardCarouselEditor"
 
 const OPERATORS: { value: ConditionOperator; label: string }[] = [
   { value: "equals", label: "Equals" },
@@ -53,8 +52,8 @@ const INTEGRATION_PROVIDERS = [
 
 interface VfConfigPanelProps {
   node: VfNode
-  selectedSubStep?: "listen" | null
-  onSelectSubStep?: (sub: "listen" | null) => void
+  selectedSubStep?: "listen" | "topMessage" | "bottomMessage" | null
+  onSelectSubStep?: (sub: "listen" | "topMessage" | "bottomMessage" | null) => void
   workflowName: string
   onRenameWorkflow: (name: string) => void
   availableVariables: string[]
@@ -145,142 +144,6 @@ export default function VfConfigPanel({
     </div>
   )
 
-  const renderCardEditor = (
-    card: VfCardItem,
-    onChangeCard: (updated: VfCardItem) => void
-  ) => (
-    <div className="space-y-3 rounded-lg border border-zinc-200 p-3 bg-zinc-50/50">
-      {/* Image Tabs: Upload | Link */}
-      <div>
-        <div className="flex items-center gap-1 rounded-md bg-zinc-200/70 p-0.5 mb-2">
-          <button
-            type="button"
-            onClick={() => onChangeCard({ ...card, imageSourceType: "upload" })}
-            className={`flex-1 flex items-center justify-center gap-1 rounded py-1 text-[11px] font-medium transition ${
-              card.imageSourceType !== "link"
-                ? "bg-white text-zinc-900 shadow-sm"
-                : "text-zinc-600"
-            }`}
-          >
-            <Upload className="h-3 w-3" /> Upload
-          </button>
-          <button
-            type="button"
-            onClick={() => onChangeCard({ ...card, imageSourceType: "link" })}
-            className={`flex-1 flex items-center justify-center gap-1 rounded py-1 text-[11px] font-medium transition ${
-              card.imageSourceType === "link"
-                ? "bg-white text-zinc-900 shadow-sm"
-                : "text-zinc-600"
-            }`}
-          >
-            <Link2 className="h-3 w-3" /> Link
-          </button>
-        </div>
-
-        {card.imageSourceType === "link" ? (
-          <input
-            type="url"
-            value={card.imageUrl || ""}
-            onChange={(e) => onChangeCard({ ...card, imageUrl: e.target.value })}
-            placeholder="https://example.com/image.png"
-            className="w-full rounded-lg border border-zinc-200 bg-white px-2.5 py-1.5 text-xs text-zinc-800 focus:border-blue-500 focus:outline-none"
-          />
-        ) : (
-          <label className="flex flex-col items-center justify-center rounded-lg border border-dashed border-zinc-300 bg-white p-3 text-center cursor-pointer hover:border-blue-400 transition">
-            <span className="text-[11px] text-zinc-500">
-              {card.imageUrl ? "Image attached (click to replace)" : "Drop .png, .jpg or .gif here"}
-            </span>
-            <input
-              type="file"
-              accept="image/*"
-              className="hidden"
-              onChange={(e) => {
-                const file = e.target.files?.[0]
-                if (!file) return
-                const reader = new FileReader()
-                reader.onload = () => {
-                  if (typeof reader.result === "string") {
-                    onChangeCard({ ...card, imageUrl: reader.result })
-                  }
-                }
-                reader.readAsDataURL(file)
-              }}
-            />
-          </label>
-        )}
-      </div>
-
-      <div>
-        <label className="block text-[11px] font-medium text-zinc-600 mb-1">Title</label>
-        <input
-          type="text"
-          value={card.title}
-          onChange={(e) => onChangeCard({ ...card, title: e.target.value })}
-          placeholder="Untitled card"
-          className="w-full rounded-lg border border-zinc-200 bg-white px-2.5 py-1.5 text-xs text-zinc-800 focus:border-blue-500 focus:outline-none"
-        />
-      </div>
-
-      <div>
-        <label className="block text-[11px] font-medium text-zinc-600 mb-1">Description</label>
-        <textarea
-          rows={3}
-          value={card.description}
-          onChange={(e) => onChangeCard({ ...card, description: e.target.value })}
-          placeholder="Enter description"
-          className="w-full rounded-lg border border-zinc-200 bg-white px-2.5 py-1.5 text-xs text-zinc-800 focus:border-blue-500 focus:outline-none resize-none"
-        />
-      </div>
-
-      <div>
-        <div className="flex items-center justify-between mb-1">
-          <span className="text-[11px] font-medium text-zinc-600">Buttons</span>
-          <button
-            type="button"
-            onClick={() =>
-              onChangeCard({
-                ...card,
-                buttons: [...(card.buttons ?? []), { id: uid(), label: "Button" }],
-              })
-            }
-            className="flex items-center gap-0.5 rounded px-1.5 py-0.5 text-[11px] font-medium text-blue-600 hover:bg-blue-50"
-          >
-            <Plus className="h-3 w-3" /> Add
-          </button>
-        </div>
-        <div className="space-y-1.5">
-          {(card.buttons ?? []).map((btn, idx) => (
-            <div key={btn.id} className="flex items-center gap-1.5">
-              <input
-                type="text"
-                value={btn.label}
-                onChange={(e) => {
-                  const next = [...card.buttons]
-                  next[idx] = { ...btn, label: e.target.value }
-                  onChangeCard({ ...card, buttons: next })
-                }}
-                placeholder="Button label"
-                className="flex-1 rounded-md border border-zinc-200 bg-white px-2 py-1 text-xs focus:border-blue-500 focus:outline-none"
-              />
-              <button
-                type="button"
-                onClick={() =>
-                  onChangeCard({
-                    ...card,
-                    buttons: card.buttons.filter((b) => b.id !== btn.id),
-                  })
-                }
-                className="text-zinc-400 hover:text-red-500 p-1"
-              >
-                <Trash2 className="h-3.5 w-3.5" />
-              </button>
-            </div>
-          ))}
-        </div>
-      </div>
-    </div>
-  )
-
   return (
     <aside className="flex h-full w-96 shrink-0 flex-col border-l border-zinc-200 bg-white shadow-xl z-20">
       {/* Header */}
@@ -296,6 +159,20 @@ export default function VfConfigPanel({
               className="rounded bg-zinc-100 px-1.5 py-0.5 text-[10px] font-medium text-zinc-600 hover:bg-zinc-200"
             >
               Message
+            </button>
+          </div>
+        ) : (node.type === "cards" || node.type === "carousel") &&
+          (selectedSubStep === "topMessage" || selectedSubStep === "bottomMessage") ? (
+          <div className="flex items-center gap-2 min-w-0">
+            <span className="text-sm font-semibold text-zinc-900">
+              {selectedSubStep === "topMessage" ? "Top Message" : "Bottom Message"}
+            </span>
+            <button
+              type="button"
+              onClick={() => onSelectSubStep?.(null)}
+              className="rounded bg-zinc-100 px-1.5 py-0.5 text-[10px] font-medium text-zinc-600 hover:bg-zinc-200"
+            >
+              {node.type === "carousel" ? "Carousel" : "Card"}
             </button>
           </div>
         ) : (
@@ -624,109 +501,172 @@ export default function VfConfigPanel({
           </>
         )}
 
-        {/* CARDS */}
-        {node.type === "cards" && (
-          <>
-            {renderCardEditor(
-              d.cards?.[0] ?? {
-                id: "card_1",
-                title: "Untitled card",
-                description: "",
-                imageUrl: "",
-                imageSourceType: "upload",
-                buttons: [],
-              },
-              (updated) => patchData({ cards: [updated] })
-            )}
-            <div className="border-t border-zinc-100 pt-2 space-y-1">
-              {renderToggle("No match", !!d.noMatchEnabled, (v) =>
-                patchData({ noMatchEnabled: v })
-              )}
-              {renderToggle("No reply", !!d.noReplyEnabled, (v) =>
-                patchData({ noReplyEnabled: v })
-              )}
-            </div>
-          </>
-        )}
+        {/* CARDS / CAROUSEL: Attached Top/Bottom Message Sub-Step */}
+        {(node.type === "cards" || node.type === "carousel") &&
+          (selectedSubStep === "topMessage" || selectedSubStep === "bottomMessage") &&
+          d[selectedSubStep] && (() => {
+            const msgKey = selectedSubStep
+            const msgData = d[msgKey]!
+            const patchMsg = (partial: Partial<typeof msgData>) =>
+              patchData({ [msgKey]: { ...msgData, ...partial } })
+            return (
+              <>
+                <div className="flex rounded-lg bg-zinc-100 p-1">
+                  {(["scripted", "prompt"] as const).map((mode) => (
+                    <button
+                      key={mode}
+                      type="button"
+                      onClick={() => patchMsg({ messageMode: mode })}
+                      className={`flex-1 rounded-md py-1.5 text-xs font-medium capitalize transition ${
+                        (msgData.messageMode ?? "scripted") === mode
+                          ? "bg-white text-zinc-900 shadow-sm"
+                          : "text-zinc-600 hover:text-zinc-900"
+                      }`}
+                    >
+                      {mode}
+                    </button>
+                  ))}
+                </div>
 
-        {/* CAROUSEL */}
-        {node.type === "carousel" && (
-          <>
-            <div className="flex items-center justify-between">
-              <span className="text-xs font-semibold text-zinc-700">
-                Cards ({(d.cards ?? []).length})
-              </span>
-              <button
-                type="button"
-                onClick={() => {
-                  const nextCards: VfCardItem[] = [
-                    ...(d.cards ?? []),
-                    {
-                      id: uid(),
-                      title: `Card ${(d.cards?.length ?? 0) + 1}`,
-                      description: "",
-                      imageUrl: "",
-                      imageSourceType: "upload",
-                      buttons: [],
-                    },
-                  ]
-                  patchData({ cards: nextCards })
-                  setActiveCardIdx(nextCards.length - 1)
-                }}
-                className="flex items-center gap-1 rounded px-2 py-1 text-xs font-medium text-blue-600 hover:bg-blue-50"
-              >
-                <Plus className="h-3.5 w-3.5" /> Add card
-              </button>
-            </div>
+                {(msgData.messageMode ?? "scripted") === "scripted" ? (
+                  <>
+                    <div>
+                      <label className="block text-xs font-medium text-zinc-700 mb-1">
+                        Message
+                      </label>
+                      <textarea
+                        rows={4}
+                        value={msgData.text || ""}
+                        onChange={(e) => patchMsg({ text: e.target.value })}
+                        placeholder="Enter message"
+                        className="w-full rounded-lg border border-zinc-200 px-3 py-2 text-xs text-zinc-800 focus:border-blue-500 focus:outline-none"
+                      />
+                      {renderVariableQuickInsert((tok) =>
+                        patchMsg({ text: `${msgData.text || ""}${tok}` })
+                      )}
+                    </div>
 
-            <div className="flex gap-1.5 flex-wrap">
-              {(d.cards ?? []).map((c, idx) => (
-                <div key={c.id} className="flex items-center">
+                    <div>
+                      <div className="flex items-center justify-between mb-1">
+                        <span className="text-xs font-medium text-zinc-700">Variants</span>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            patchMsg({ variants: [...(msgData.variants ?? []), ""] })
+                          }
+                          className="flex items-center gap-0.5 rounded px-1.5 py-0.5 text-xs font-medium text-blue-600 hover:bg-blue-50"
+                        >
+                          <Plus className="h-3.5 w-3.5" /> Add
+                        </button>
+                      </div>
+                      <div className="space-y-2">
+                        {(msgData.variants ?? []).map((v, idx) => (
+                          <div key={idx} className="flex items-start gap-1.5">
+                            <textarea
+                              rows={2}
+                              value={v}
+                              onChange={(e) => {
+                                const next = [...(msgData.variants ?? [])]
+                                next[idx] = e.target.value
+                                patchMsg({ variants: next })
+                              }}
+                              placeholder={`Variant ${idx + 1}`}
+                              className="flex-1 rounded-md border border-zinc-200 px-2.5 py-1.5 text-xs"
+                            />
+                            <button
+                              type="button"
+                              onClick={() =>
+                                patchMsg({
+                                  variants: (msgData.variants ?? []).filter((_, i) => i !== idx),
+                                })
+                              }
+                              className="text-zinc-400 hover:text-red-500 p-1"
+                            >
+                              <Trash2 className="h-3.5 w-3.5" />
+                            </button>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  </>
+                ) : (
+                  <div>
+                    <label className="block text-xs font-medium text-zinc-700 mb-1">
+                      Prompt
+                    </label>
+                    <textarea
+                      rows={5}
+                      value={msgData.promptText || ""}
+                      onChange={(e) => patchMsg({ promptText: e.target.value })}
+                      placeholder="Enter prompt"
+                      className="w-full rounded-lg border border-zinc-200 px-3 py-2 text-xs text-zinc-800 focus:border-blue-500 focus:outline-none"
+                    />
+                    {renderVariableQuickInsert((tok) =>
+                      patchMsg({ promptText: `${msgData.promptText || ""}${tok}` })
+                    )}
+                  </div>
+                )}
+
+                <div className="border-t border-zinc-100 pt-3">
                   <button
                     type="button"
-                    onClick={() => setActiveCardIdx(idx)}
-                    className={`rounded-md px-2.5 py-1 text-xs font-medium border ${
-                      activeCardIdx === idx
-                        ? "border-blue-500 bg-blue-50 text-blue-700"
-                        : "border-zinc-200 text-zinc-600 hover:bg-zinc-50"
-                    }`}
+                    onClick={() => {
+                      patchData({ [msgKey]: undefined })
+                      onSelectSubStep?.(null)
+                    }}
+                    className="flex w-full items-center justify-center gap-1.5 rounded-lg border border-red-200 bg-red-50/50 py-1.5 text-xs font-medium text-red-600 hover:bg-red-50"
                   >
-                    {c.title || `Card ${idx + 1}`}
+                    <Trash2 className="h-3.5 w-3.5" />
+                    Remove Message from block
                   </button>
-                  {(d.cards?.length ?? 0) > 1 && (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        const filtered = (d.cards ?? []).filter((_, i) => i !== idx)
-                        patchData({ cards: filtered })
-                        setActiveCardIdx(0)
-                      }}
-                      className="ml-0.5 text-zinc-400 hover:text-red-500"
-                    >
-                      <X className="h-3 w-3" />
-                    </button>
-                  )}
                 </div>
-              ))}
-            </div>
+              </>
+            )
+          })()}
 
-            {(d.cards ?? [])[activeCardIdx] &&
-              renderCardEditor((d.cards ?? [])[activeCardIdx], (updated) => {
-                const next = [...(d.cards ?? [])]
-                next[activeCardIdx] = updated
-                patchData({ cards: next })
-              })}
-
-            <div className="border-t border-zinc-100 pt-2 space-y-1">
-              {renderToggle("No match", !!d.noMatchEnabled, (v) =>
-                patchData({ noMatchEnabled: v })
+        {/* CARDS / CAROUSEL */}
+        {(node.type === "cards" || node.type === "carousel") &&
+          selectedSubStep !== "topMessage" &&
+          selectedSubStep !== "bottomMessage" && (
+            <>
+              {d.topMessage && (
+                <button
+                  type="button"
+                  onClick={() => onSelectSubStep?.("topMessage")}
+                  className="flex w-full items-center justify-between rounded-lg border border-blue-200 bg-blue-50/60 px-3 py-2 text-xs text-blue-700 hover:bg-blue-50 transition"
+                >
+                  <span className="truncate">
+                    Top Message: {d.topMessage.text?.trim() || "Enter message"}
+                  </span>
+                  <span className="font-medium shrink-0 ml-2">Edit</span>
+                </button>
               )}
-              {renderToggle("No reply", !!d.noReplyEnabled, (v) =>
-                patchData({ noReplyEnabled: v })
+              <VfCardCarouselEditor
+                key={node.id}
+                nodeType={node.type}
+                cards={d.cards ?? []}
+                noMatchEnabled={!!d.noMatchEnabled}
+                noReplyEnabled={!!d.noReplyEnabled}
+                availableVariables={availableVariables}
+                workflows={workflows}
+                onChangeCards={(nextCards) => patchData({ cards: nextCards })}
+                onToggleNoMatch={(v) => patchData({ noMatchEnabled: v })}
+                onToggleNoReply={(v) => patchData({ noReplyEnabled: v })}
+              />
+              {d.bottomMessage && (
+                <button
+                  type="button"
+                  onClick={() => onSelectSubStep?.("bottomMessage")}
+                  className="flex w-full items-center justify-between rounded-lg border border-blue-200 bg-blue-50/60 px-3 py-2 text-xs text-blue-700 hover:bg-blue-50 transition"
+                >
+                  <span className="truncate">
+                    Bottom Message: {d.bottomMessage.text?.trim() || "Enter message"}
+                  </span>
+                  <span className="font-medium shrink-0 ml-2">Edit</span>
+                </button>
               )}
-            </div>
-          </>
-        )}
+            </>
+          )}
 
         {/* BUTTONS */}
         {node.type === "buttons" && (

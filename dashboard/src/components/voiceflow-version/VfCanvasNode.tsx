@@ -22,6 +22,8 @@ import {
   BookOpen,
   Users,
   Plus,
+  ImageIcon,
+  Link2,
 } from "lucide-react"
 import type { VfNode, VfNodeType, VfPlaybook } from "@/types/voiceflow"
 import { getNodeOutputPorts } from "@/lib/voiceflow/vfEngine"
@@ -29,10 +31,27 @@ import { getNodeOutputPorts } from "@/lib/voiceflow/vfEngine"
 export const VF_START_WIDTH = 112
 export const VF_START_HEIGHT = 40
 export const VF_NODE_WIDTH = 240
+export const VF_CARD_NODE_WIDTH = 256
 export const VF_NODE_HEADER_H = 36
 export const VF_NODE_BODY_H = 34
 export const VF_PORT_ROW_H = 26
 export const VF_ATTACHED_LISTEN_H = 52
+
+function stripRichText(value?: string): string {
+  if (!value) return ""
+  return value.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim()
+}
+
+function getButtonOpenUrl(btn: {
+  action?: string
+  url?: string
+  actions?: { type: string; url?: string }[]
+}): string | null {
+  const fromActions = btn.actions?.find((a) => a.type === "open_url" && a.url?.trim())?.url?.trim()
+  if (fromActions) return fromActions
+  if (btn.action === "url" && btn.url?.trim()) return btn.url.trim()
+  return null
+}
 
 export function isSingleDefaultPort(node: VfNode): boolean {
   if (node.type === "message" && node.data?.attachedListen) return false
@@ -67,6 +86,58 @@ export function getOutputPortPos(
       y: baseTop + VF_ATTACHED_LISTEN_H / 2,
     }
   }
+  if (node.type === "cards" || node.type === "carousel") {
+    const ports = getNodeOutputPorts(node)
+    if (ports.length === 1 && ports[0].id === "default") {
+      return { x: node.position.x + VF_CARD_NODE_WIDTH, y: node.position.y + 20 }
+    }
+    const d = node.data ?? {}
+    const cardsList =
+      node.type === "cards"
+        ? [
+            d.cards?.[0] ?? {
+              id: "c1",
+              title: "",
+              description: "",
+              imageUrl: "",
+              imageSourceType: "upload" as const,
+              buttons: [],
+            },
+          ]
+        : d.cards ?? []
+    const topMsgOffset = d.topMessage ? 48 : 0
+    let y = node.position.y + VF_NODE_HEADER_H + topMsgOffset + 9 // 36px header + optional topMsg + 8px margin + 1px border
+    for (const card of cardsList) {
+      y += 10 + 40 // 10px top pad + 40px thumb/text row
+      const btns = card.buttons ?? []
+      if (btns.length > 0) {
+        y += 8 // mt-2
+        for (let i = 0; i < btns.length; i++) {
+          if (portId === `btn:${btns[i].id}`) {
+            return { x: node.position.x + VF_CARD_NODE_WIDTH, y: y + 15 }
+          }
+          y += 30
+          if (i < btns.length - 1) y += 6
+        }
+      }
+      y += 10 + 1 // 10px bottom pad + 1px divider
+    }
+    y += 8 // bottom margin
+    if (d.noMatchEnabled) {
+      if (portId === "no_match") {
+        return { x: node.position.x + VF_CARD_NODE_WIDTH, y: y + VF_PORT_ROW_H / 2 }
+      }
+      y += VF_PORT_ROW_H
+    }
+    if (d.noReplyEnabled) {
+      if (portId === "no_reply") {
+        return { x: node.position.x + VF_CARD_NODE_WIDTH, y: y + VF_PORT_ROW_H / 2 }
+      }
+      y += VF_PORT_ROW_H
+    }
+    return { x: node.position.x + VF_CARD_NODE_WIDTH, y: node.position.y + 20 }
+  }
+
   const ports = getNodeOutputPorts(node)
   if (ports.length === 0) {
     return { x: node.position.x + VF_NODE_WIDTH, y: node.position.y + 20 }
@@ -155,12 +226,16 @@ function getPreviewText(node: VfNode): string {
 interface VfCanvasNodeProps {
   node: VfNode
   isSelected: boolean
-  selectedSubStep?: "listen" | null
+  selectedSubStep?: "listen" | "topMessage" | "bottomMessage" | null
   isMergeTarget?: boolean
+  mergeZone?: "top" | "bottom" | null
   playbooks?: VfPlaybook[]
   onOpenPlaybookModal?: (playbookId?: string, nodeId?: string) => void
   onMouseDownNode: (e: React.MouseEvent, nodeId: string) => void
-  onSelectNode: (nodeId: string, subStep?: "listen" | null) => void
+  onSelectNode: (
+    nodeId: string,
+    subStep?: "listen" | "topMessage" | "bottomMessage" | null
+  ) => void
   onStartConnect: (e: React.MouseEvent, nodeId: string, portId: string) => void
   onCompleteConnect: (nodeId: string) => void
 }
@@ -170,6 +245,7 @@ export default function VfCanvasNode({
   isSelected,
   selectedSubStep,
   isMergeTarget,
+  mergeZone,
   playbooks = [],
   onOpenPlaybookModal,
   onMouseDownNode,
@@ -219,7 +295,7 @@ export default function VfCanvasNode({
   const singleDefault = isSingleDefaultPort(node)
   const preview = getPreviewText(node)
 
-  // Dedicated Voiceflow-style Playbook pill card (Screenshot 1)
+  // Dedicated Voiceflow-style Playbook pill card
   if (node.type === "playbook") {
     const linkedPb = playbooks.find((p) => p.id === node.data?.playbookId)
     return (
@@ -301,7 +377,7 @@ export default function VfCanvasNode({
     )
   }
 
-  // Dedicated Voiceflow-style Crew container card (Screenshot 3)
+  // Dedicated Voiceflow-style Crew container card
   if (node.type === "crew") {
     const rootPb = playbooks.find((p) => p.id === node.data?.crewRootPlaybookId)
     const subPbs = (node.data?.crewSubPlaybookIds ?? [])
@@ -403,6 +479,260 @@ export default function VfCanvasNode({
                 />
               </div>
             ))}
+          </div>
+        )}
+      </div>
+    )
+  }
+
+  // Dedicated Voiceflow-style Cards / Carousel block (Screenshot 3)
+  if (node.type === "cards" || node.type === "carousel") {
+    const d = node.data ?? {}
+    const cardsList =
+      node.type === "cards"
+        ? [
+            d.cards?.[0] ?? {
+              id: "card_1",
+              title: "Untitled card",
+              description: "",
+              imageUrl: "",
+              imageSourceType: "upload" as const,
+              buttons: [],
+            },
+          ]
+        : d.cards ?? []
+    const hasButtonOrExtraPorts = !(ports.length === 1 && ports[0].id === "default")
+
+    return (
+      <div
+        style={{ left: node.position.x, top: node.position.y, width: VF_CARD_NODE_WIDTH }}
+        onMouseDown={(e) => onMouseDownNode(e, node.id)}
+        onMouseUp={(e) => {
+          e.stopPropagation()
+          onCompleteConnect(node.id)
+        }}
+        onClick={(e) => {
+          e.stopPropagation()
+          onSelectNode(node.id, null)
+        }}
+        className={`absolute rounded-xl bg-[#F4F5F7] border shadow-sm select-none cursor-grab active:cursor-grabbing transition-shadow ${
+          isSelected
+            ? "border-blue-500 ring-2 ring-blue-500/20 shadow-md"
+            : "border-zinc-200 hover:border-zinc-300 hover:shadow-md"
+        }`}
+      >
+        {/* Left input port */}
+        <button
+          type="button"
+          onMouseUp={(e) => {
+            e.stopPropagation()
+            onCompleteConnect(node.id)
+          }}
+          title="Connect here"
+          className="absolute -left-2 top-[12px] h-4 w-4 rounded-full bg-white border-2 border-zinc-400 hover:border-blue-500 hover:scale-110 transition-transform"
+        />
+
+        {/* Block Header */}
+        <div
+          style={{ height: VF_NODE_HEADER_H }}
+          className="relative flex items-center justify-between px-3 text-xs font-semibold text-zinc-700"
+        >
+          <span className="truncate">
+            {node.label || (node.type === "carousel" ? "Carousel" : "Card")}
+          </span>
+          {!hasButtonOrExtraPorts && (
+            <button
+              type="button"
+              onMouseDown={(e) => {
+                e.stopPropagation()
+                onStartConnect(e, node.id, "default")
+              }}
+              title="Drag to connect"
+              className="absolute -right-2 top-[10px] h-4 w-4 rounded-full bg-white border-2 border-zinc-400 hover:border-blue-500 hover:scale-125 transition-transform cursor-crosshair"
+            />
+          )}
+        </div>
+
+        {/* Top Drop-Zone Preview when dragging Message onto top half */}
+        {isMergeTarget && mergeZone === "top" && !d.topMessage && (
+          <div className="mx-2 mb-1.5 flex items-center justify-center rounded-lg border-2 border-dashed border-blue-400 bg-blue-50/70 py-2">
+            <div className="flex items-center gap-1.5 rounded-full bg-zinc-800 px-3 py-0.5 text-[11px] font-semibold text-white shadow">
+              <MessageSquare className="h-3 w-3" />
+              <span>Message</span>
+            </div>
+          </div>
+        )}
+
+        {/* Merged Top Message (Screenshot 1 & 2) */}
+        {d.topMessage && (
+          <div
+            onClick={(e) => {
+              e.stopPropagation()
+              onSelectNode(node.id, "topMessage")
+            }}
+            className={`mx-2 mb-1.5 h-[42px] rounded-lg border bg-white px-2.5 flex items-center justify-between gap-2 cursor-pointer transition ${
+              isSelected && selectedSubStep === "topMessage"
+                ? "border-blue-500 ring-1 ring-blue-500"
+                : "border-zinc-200 hover:border-zinc-300"
+            }`}
+          >
+            <span
+              className={`truncate text-xs ${
+                (d.topMessage.messageMode === "prompt"
+                  ? d.topMessage.promptText
+                  : d.topMessage.text)?.trim()
+                  ? "text-zinc-800"
+                  : "text-zinc-400"
+              }`}
+            >
+              {(d.topMessage.messageMode === "prompt"
+                ? d.topMessage.promptText?.trim()
+                : d.topMessage.text?.trim()) || "Enter message"}
+            </span>
+          </div>
+        )}
+
+        {/* Inner White Cards Container */}
+        <div className="mx-2 mb-2 rounded-xl border border-zinc-200/90 bg-white divide-y divide-zinc-100">
+          {cardsList.map((card, cIdx) => (
+            <div key={card.id || cIdx} className="p-[10px]">
+              {/* Thumbnail + Title + Description */}
+              <div className="flex items-center gap-2.5 h-[40px]">
+                <div className="h-10 w-10 shrink-0 rounded-lg border border-zinc-200 bg-zinc-50 overflow-hidden flex items-center justify-center">
+                  {card.imageUrl ? (
+                    // eslint-disable-next-line @next/next/no-img-element
+                    <img
+                      src={card.imageUrl}
+                      alt={card.title || "Card"}
+                      className="h-full w-full object-cover"
+                    />
+                  ) : (
+                    <ImageIcon className="h-4 w-4 text-zinc-400" />
+                  )}
+                </div>
+                <div className="min-w-0 flex-1">
+                  <div className="text-xs font-semibold text-zinc-900 truncate leading-tight">
+                    {card.title?.trim() || "Untitled card"}
+                  </div>
+                  <div className="text-[11px] text-zinc-500 truncate mt-0.5 leading-tight">
+                    {stripRichText(card.description) || "Add description"}
+                  </div>
+                </div>
+              </div>
+
+              {/* Card Buttons */}
+              {(card.buttons ?? []).length > 0 && (
+                <div className="mt-2 space-y-1.5">
+                  {(card.buttons ?? []).map((btn) => {
+                    const openUrl = getButtonOpenUrl(btn)
+                    return (
+                      <div key={btn.id} className="relative h-[30px] flex items-center">
+                        <div className="w-full h-full rounded-lg border border-zinc-200 bg-white px-2.5 text-xs font-medium text-zinc-800 flex items-center justify-center truncate shadow-2xs">
+                          <span className="truncate">{btn.label || "Button"}</span>
+                        </div>
+                        {/* Port Handle aligned with node right edge */}
+                        <button
+                          type="button"
+                          onMouseDown={(e) => {
+                            e.stopPropagation()
+                            onStartConnect(e, node.id, `btn:${btn.id}`)
+                          }}
+                          title={`Connect from ${btn.label || "Button"}`}
+                          className="absolute -right-[26px] top-1/2 -translate-y-1/2 h-3.5 w-3.5 rounded-full bg-white border-2 border-zinc-400 hover:border-blue-500 hover:scale-125 transition-transform cursor-crosshair z-10"
+                        />
+                        {/* Attached Open URL badge (Screenshot 3) */}
+                        {openUrl && (
+                          <div className="pointer-events-none absolute left-[calc(100%+26px)] top-1/2 -translate-y-1/2 flex items-center">
+                            <div className="h-px w-4 bg-zinc-300" />
+                            <div className="flex items-center gap-1.5 rounded-lg border border-zinc-200 bg-white px-2.5 py-1 text-[11px] text-zinc-600 shadow-xs max-w-[175px]">
+                              <Link2 className="h-3 w-3 text-zinc-400 shrink-0" />
+                              <span className="truncate">{openUrl}</span>
+                            </div>
+                          </div>
+                        )}
+                      </div>
+                    )
+                  })}
+                </div>
+              )}
+            </div>
+          ))}
+        </div>
+
+        {/* Merged Bottom Message (Screenshot 1 & 2) */}
+        {d.bottomMessage && (
+          <div
+            onClick={(e) => {
+              e.stopPropagation()
+              onSelectNode(node.id, "bottomMessage")
+            }}
+            className={`mx-2 mb-2 h-[42px] rounded-lg border bg-white px-2.5 flex items-center justify-between gap-2 cursor-pointer transition ${
+              isSelected && selectedSubStep === "bottomMessage"
+                ? "border-blue-500 ring-1 ring-blue-500"
+                : "border-zinc-200 hover:border-zinc-300"
+            }`}
+          >
+            <span
+              className={`truncate text-xs ${
+                (d.bottomMessage.messageMode === "prompt"
+                  ? d.bottomMessage.promptText
+                  : d.bottomMessage.text)?.trim()
+                  ? "text-zinc-800"
+                  : "text-zinc-400"
+              }`}
+            >
+              {(d.bottomMessage.messageMode === "prompt"
+                ? d.bottomMessage.promptText?.trim()
+                : d.bottomMessage.text?.trim()) || "Enter message"}
+            </span>
+          </div>
+        )}
+
+        {/* Bottom Drop-Zone Preview when dragging Message onto bottom half */}
+        {isMergeTarget && mergeZone === "bottom" && !d.bottomMessage && (
+          <div className="mx-2 mb-2 flex items-center justify-center rounded-lg border-2 border-dashed border-blue-400 bg-blue-50/70 py-2">
+            <div className="flex items-center gap-1.5 rounded-full bg-zinc-800 px-3 py-0.5 text-[11px] font-semibold text-white shadow">
+              <MessageSquare className="h-3 w-3" />
+              <span>Message</span>
+            </div>
+          </div>
+        )}
+
+        {/* Optional No match / No reply rows */}
+        {(d.noMatchEnabled || d.noReplyEnabled) && (
+          <div className="border-t border-zinc-200/80 bg-white/70 rounded-b-xl">
+            {d.noMatchEnabled && (
+              <div
+                style={{ height: VF_PORT_ROW_H }}
+                className="relative flex items-center justify-between px-3 text-[11px] text-amber-600 font-medium border-b last:border-b-0 border-zinc-100"
+              >
+                <span>No match</span>
+                <button
+                  type="button"
+                  onMouseDown={(e) => {
+                    e.stopPropagation()
+                    onStartConnect(e, node.id, "no_match")
+                  }}
+                  className="absolute -right-2 top-1/2 -translate-y-1/2 h-3.5 w-3.5 rounded-full bg-white border-2 border-zinc-400 hover:border-blue-500 cursor-crosshair"
+                />
+              </div>
+            )}
+            {d.noReplyEnabled && (
+              <div
+                style={{ height: VF_PORT_ROW_H }}
+                className="relative flex items-center justify-between px-3 text-[11px] text-amber-600 font-medium"
+              >
+                <span>No reply</span>
+                <button
+                  type="button"
+                  onMouseDown={(e) => {
+                    e.stopPropagation()
+                    onStartConnect(e, node.id, "no_reply")
+                  }}
+                  className="absolute -right-2 top-1/2 -translate-y-1/2 h-3.5 w-3.5 rounded-full bg-white border-2 border-zinc-400 hover:border-blue-500 cursor-crosshair"
+                />
+              </div>
+            )}
           </div>
         )}
       </div>
