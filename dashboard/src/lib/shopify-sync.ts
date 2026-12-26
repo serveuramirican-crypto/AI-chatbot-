@@ -79,6 +79,7 @@ function extractOptionList(
 async function upsertProductRow(params: {
   shopDomain: string
   tenantId: string | null
+  shopifyProductId?: string | null
   name: string
   description: string
   category: string
@@ -111,6 +112,7 @@ async function upsertProductRow(params: {
     status: params.status,
     tenant_id: params.tenantId,
     shop_domain: params.shopDomain,
+    ...(params.shopifyProductId ? { shopify_product_id: params.shopifyProductId } : {}),
   }
 
   if (existing?.id) {
@@ -225,6 +227,7 @@ export async function syncAllShopifyProductsToKnowledgeBase(
       await upsertProductRow({
         shopDomain,
         tenantId,
+        shopifyProductId: extractNumericShopifyId(node.id),
         name: node.title,
         description,
         category: node.productType || "Shopify",
@@ -277,6 +280,7 @@ export async function upsertSingleShopifyProductFromWebhook(
   await upsertProductRow({
     shopDomain,
     tenantId,
+    shopifyProductId: payload.id ? String(payload.id) : null,
     name: String(payload.title),
     description,
     category: String(payload.product_type || "Shopify"),

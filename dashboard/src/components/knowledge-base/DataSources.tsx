@@ -26,6 +26,7 @@ import {
 
 type ShopifyProductRow = {
   id: string
+  shopify_product_id: string | null
   name: string
   description: string | null
   category: string | null
@@ -80,6 +81,7 @@ export function DataSources() {
   const [saving, setSaving] = useState(false)
 
   const [productName, setProductName] = useState("")
+  const [shopifyProductId, setShopifyProductId] = useState("")
   const [productDescription, setProductDescription] = useState("")
   const [productCategory, setProductCategory] = useState("")
   const [productPrice, setProductPrice] = useState("")
@@ -129,6 +131,7 @@ export function DataSources() {
   function openNewDialog() {
     setEditingId(null)
     setProductName("")
+    setShopifyProductId("")
     setProductDescription("")
     setProductCategory("")
     setProductPrice("")
@@ -143,6 +146,7 @@ export function DataSources() {
   function openEditDialog(p: ShopifyProductRow) {
     setEditingId(p.id)
     setProductName(p.name || "")
+    setShopifyProductId(p.shopify_product_id || "")
     setProductDescription(p.description || "")
     setProductCategory(p.category || "")
     setProductPrice(p.price !== null ? String(p.price) : "")
@@ -168,6 +172,7 @@ export function DataSources() {
     const shopDomain = products[0]?.shop_domain || "manual-shopify"
     const payload = {
       name: productName.trim(),
+      shopify_product_id: shopifyProductId.trim() || null,
       description: productDescription,
       category: productCategory || "Shopify",
       price: parsedPrice,
@@ -202,6 +207,7 @@ export function DataSources() {
     const matchesSearch =
       !q ||
       p.name.toLowerCase().includes(q) ||
+      (p.shopify_product_id || "").toLowerCase().includes(q) ||
       (p.category || "").toLowerCase().includes(q) ||
       (p.shop_domain || "").toLowerCase().includes(q)
     return matchesStatus && matchesSearch
@@ -351,6 +357,7 @@ export function DataSources() {
                     />
                   </th>
                   <th className="px-3 py-2.5">Product</th>
+                  <th className="px-3 py-2.5 whitespace-nowrap">Product ID</th>
                   <th className="px-3 py-2.5">Status</th>
                   <th className="px-3 py-2.5">Inventory</th>
                   <th className="px-3 py-2.5">Category</th>
@@ -402,6 +409,9 @@ export function DataSources() {
                           )}
                           <span className="font-medium text-zinc-900">{p.name}</span>
                         </div>
+                      </td>
+                      <td className="px-3 py-2.5 font-mono text-[11px] text-zinc-600 whitespace-nowrap">
+                        {p.shopify_product_id || "—"}
                       </td>
                       <td className="px-3 py-2.5">
                         <span
@@ -476,13 +486,23 @@ export function DataSources() {
                 {productError}
               </div>
             )}
-            <div className="space-y-1.5">
-              <Label>Product Name *</Label>
-              <Input
-                value={productName}
-                onChange={(e) => setProductName(e.target.value)}
-                placeholder="e.g. Energie Drink"
-              />
+            <div className="grid grid-cols-2 gap-3">
+              <div className="space-y-1.5">
+                <Label>Product Name *</Label>
+                <Input
+                  value={productName}
+                  onChange={(e) => setProductName(e.target.value)}
+                  placeholder="e.g. Energie Drink"
+                />
+              </div>
+              <div className="space-y-1.5">
+                <Label>Shopify Product ID</Label>
+                <Input
+                  value={shopifyProductId}
+                  onChange={(e) => setShopifyProductId(e.target.value)}
+                  placeholder="e.g. 9876543210"
+                />
+              </div>
             </div>
             <div className="grid grid-cols-2 gap-3">
               <div className="space-y-1.5">
