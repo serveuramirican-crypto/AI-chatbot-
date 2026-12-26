@@ -178,10 +178,12 @@ export default function VfWorkspace() {
   // Available variables from Supabase `workflow_variables`
   const [availableVariables, setAvailableVariables] = useState<string[]>([
     "last_utterance",
-    "customer_name",
-    "product_price",
+    "selected_product",
     "selected_size",
     "selected_color",
+    "quantity",
+    "customer_name",
+    "product_price",
     "greeting",
   ])
   const [newVariableName, setNewVariableName] = useState("")

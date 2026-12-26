@@ -22,6 +22,8 @@ import {
   Search,
   ExternalLink,
   Trash2,
+  Copy,
+  Check,
 } from "lucide-react"
 
 type ShopifyProductRow = {
@@ -38,6 +40,42 @@ type ShopifyProductRow = {
   status: string | null
   shop_domain: string | null
   created_at: string
+}
+
+interface ParsedVariant {
+  title: string
+  price: string
+  stock: string
+  variantId: string
+}
+
+function parseVariantsFromDescription(description: string | null): ParsedVariant[] {
+  if (!description) return []
+  const marker = "[Shopify Variants]"
+  const idx = description.indexOf(marker)
+  if (idx === -1) return []
+  const lines = description
+    .slice(idx + marker.length)
+    .trim()
+    .split("\n")
+    .filter((l) => l.trim().startsWith("•"))
+
+  const out: ParsedVariant[] = []
+  for (const line of lines) {
+    const clean = line.replace(/^•\s*/, "").trim()
+    const parts = clean.split("|").map((s) => s.trim())
+    const title = parts[0] || "Default"
+    const price = parts[1] || ""
+    const stock = parts[2] || ""
+    const idMatch = clean.match(/variant_id:(\d+)/)
+    out.push({
+      title,
+      price,
+      stock,
+      variantId: idMatch ? idMatch[1] : "",
+    })
+  }
+  return out
 }
 
 function parseStockSummary(description: string | null): string {
@@ -75,6 +113,7 @@ export function DataSources() {
   const [syncingShopify, setSyncingShopify] = useState(false)
   const [syncMessage, setSyncMessage] = useState<string | null>(null)
   const [syncNeedsReconnect, setSyncNeedsReconnect] = useState(false)
+  const [copiedVariantId, setCopiedVariantId] = useState<string | null>(null)
 
   const [dialogOpen, setDialogOpen] = useState(false)
   const [editingId, setEditingId] = useState<string | null>(null)
@@ -208,6 +247,7 @@ export function DataSources() {
       !q ||
       p.name.toLowerCase().includes(q) ||
       (p.shopify_product_id || "").toLowerCase().includes(q) ||
+      (p.description || "").toLowerCase().includes(q) ||
       (p.category || "").toLowerCase().includes(q) ||
       (p.shop_domain || "").toLowerCase().includes(q)
     return matchesStatus && matchesSearch
@@ -358,6 +398,7 @@ export function DataSources() {
                   </th>
                   <th className="px-3 py-2.5">Product</th>
                   <th className="px-3 py-2.5 whitespace-nowrap">Product ID</th>
+                  <th className="px-3 py-2.5">Variants &amp; Variant IDs</th>
                   <th className="px-3 py-2.5">Status</th>
                   <th className="px-3 py-2.5">Inventory</th>
                   <th className="px-3 py-2.5">Category</th>
@@ -370,6 +411,7 @@ export function DataSources() {
                 {filtered.map((p) => {
                   const isActive = (p.status || "active").toLowerCase() === "active"
                   const stockLabel = parseStockSummary(p.description)
+                  const variants = parseVariantsFromDescription(p.description)
                   const isSelected = selectedIds.has(p.id)
                   return (
                     <tr
@@ -412,6 +454,50 @@ export function DataSources() {
                       </td>
                       <td className="px-3 py-2.5 font-mono text-[11px] text-zinc-600 whitespace-nowrap">
                         {p.shopify_product_id || "—"}
+                      </td>
+                      <td className="px-3 py-2.5">
+                        {variants.length === 0 ? (
+                          <span className="text-zinc-400">—</span>
+                        ) : (
+                          <div className="flex flex-col gap-1 max-w-[300px]">
+                            {variants.map((v, idx) => (
+                              <div
+                                key={`${v.variantId || v.title}_${idx}`}
+                                className="flex items-center justify-between gap-1.5 rounded-md border border-zinc-200/80 bg-zinc-50 px-2 py-0.5 text-[11px]"
+                              >
+                                <span className="truncate font-medium text-zinc-800" title={v.title}>
+                                  {v.title}
+                                </span>
+                                <div className="flex items-center gap-1 shrink-0">
+                                  {v.stock && (
+                                    <span className="rounded bg-emerald-50 border border-emerald-200/70 px-1.5 py-0.2 text-[10px] font-medium text-emerald-700">
+                                      {v.stock}
+                                    </span>
+                                  )}
+                                  {v.variantId && (
+                                    <button
+                                      type="button"
+                                      onClick={() => {
+                                        navigator.clipboard?.writeText(v.variantId)
+                                        setCopiedVariantId(v.variantId)
+                                        setTimeout(() => setCopiedVariantId(null), 1500)
+                                      }}
+                                      title="Copy Shopify Variant ID"
+                                      className="inline-flex items-center gap-1 rounded bg-white border border-zinc-200 px-1.5 py-0.2 font-mono text-[10px] text-zinc-600 hover:border-blue-400 hover:text-blue-600"
+                                    >
+                                      <span>{v.variantId}</span>
+                                      {copiedVariantId === v.variantId ? (
+                                        <Check className="h-2.5 w-2.5 text-emerald-600" />
+                                      ) : (
+                                        <Copy className="h-2.5 w-2.5 text-zinc-400" />
+                                      )}
+                                    </button>
+                                  )}
+                                </div>
+                              </div>
+                            ))}
+                          </div>
+                        )}
                       </td>
                       <td className="px-3 py-2.5">
                         <span

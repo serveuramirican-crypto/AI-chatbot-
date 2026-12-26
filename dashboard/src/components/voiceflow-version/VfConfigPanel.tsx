@@ -830,9 +830,12 @@ export default function VfConfigPanel({
                   type="text"
                   value={d.cartQuantity || "1"}
                   onChange={(e) => patchData({ cartQuantity: e.target.value })}
-                  placeholder="1"
+                  placeholder="1 or {{quantity}}"
                   className="w-full rounded-lg border border-zinc-200 px-2.5 py-2 text-xs text-zinc-800 focus:border-blue-500 focus:outline-none"
                 />
+                {renderVariableQuickInsert((tok) =>
+                  patchData({ cartQuantity: tok })
+                )}
               </div>
             </div>
 
