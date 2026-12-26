@@ -136,10 +136,20 @@ export function useVfWidgetExecutor() {
       variantQuery?: string
     }) => {
       try {
+        let shopDomain = ""
+        if (typeof window !== "undefined") {
+          const sp = new URLSearchParams(window.location.search)
+          shopDomain = sp.get("shop") || ""
+          if (!shopDomain && document.referrer) {
+            try {
+              shopDomain = new URL(document.referrer).hostname
+            } catch {}
+          }
+        }
         const res = await fetch("/api/voiceflow/cart-resolve", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify(params),
+          body: JSON.stringify({ ...params, shopDomain }),
         })
         return await res.json()
       } catch (err: any) {
