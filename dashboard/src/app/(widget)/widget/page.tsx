@@ -520,23 +520,34 @@ function WidgetContent() {
                         {/* Confirmed Shopify Cart Action Card */}
                         {msg.role === "bot" && msg.cartProposal && (
                           <div className="w-full max-w-[88%] rounded-xl border border-gray-200 bg-white p-3.5 shadow-sm mt-1 space-y-2.5">
-                            <div className="flex items-start justify-between gap-2">
-                              <div>
-                                <div className="text-xs font-semibold text-gray-900">
-                                  {msg.cartProposal.productTitle}
-                                </div>
-                                {(msg.cartProposal.variantTitle || msg.cartProposal.quantity) && (
-                                  <div className="text-[11px] text-gray-500 mt-0.5">
-                                    {msg.cartProposal.variantTitle ? `${msg.cartProposal.variantTitle} • ` : ""}
-                                    Qty: {msg.cartProposal.quantity ?? 1}
+                            <div className="flex items-center gap-3">
+                              {msg.cartProposal.imageUrl && (
+                                // eslint-disable-next-line @next/next/no-img-element
+                                <img
+                                  src={getProxyUrl(msg.cartProposal.imageUrl)}
+                                  alt={msg.cartProposal.productTitle}
+                                  className="h-12 w-12 rounded-lg object-cover border border-gray-200 shrink-0 bg-gray-50"
+                                  referrerPolicy="no-referrer"
+                                />
+                              )}
+                              <div className="flex flex-1 items-start justify-between gap-2 min-w-0">
+                                <div className="min-w-0">
+                                  <div className="text-xs font-semibold text-gray-900 truncate">
+                                    {msg.cartProposal.productTitle}
                                   </div>
+                                  {(msg.cartProposal.variantTitle || msg.cartProposal.quantity) && (
+                                    <div className="text-[11px] text-gray-500 mt-0.5">
+                                      {msg.cartProposal.variantTitle ? `${msg.cartProposal.variantTitle} • ` : ""}
+                                      Qty: {msg.cartProposal.quantity ?? 1}
+                                    </div>
+                                  )}
+                                </div>
+                                {msg.cartProposal.price && (
+                                  <span className="text-xs font-bold text-gray-900 shrink-0">
+                                    {msg.cartProposal.price} {msg.cartProposal.currencyCode || ""}
+                                  </span>
                                 )}
                               </div>
-                              {msg.cartProposal.price && (
-                                <span className="text-xs font-bold text-gray-900 shrink-0">
-                                  {msg.cartProposal.price} {msg.cartProposal.currencyCode || ""}
-                                </span>
-                              )}
                             </div>
 
                             {cartProposalStates[msg.id]?.status === "confirmed" ? (
