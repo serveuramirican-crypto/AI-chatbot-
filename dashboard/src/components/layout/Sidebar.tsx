@@ -6,7 +6,6 @@ import { usePathname } from "next/navigation"
 import {
   LayoutDashboard,
   Database,
-  Code,
   MessageSquare,
   MessageCircle,
   Terminal,
@@ -14,23 +13,63 @@ import {
   Workflow,
   PanelLeftClose,
   PanelLeftOpen,
-  BookOpen,
   Layout,
+  Folder,
+  FolderOpen,
+  ChevronDown,
+  ChevronRight,
+  type LucideIcon,
 } from "lucide-react"
 
-const navigation = [
+interface NavItem {
+  name: string
+  href: string
+  icon: LucideIcon
+}
+
+interface NavFolder {
+  name: string
+  items: NavItem[]
+}
+
+const navigation: NavItem[] = [
   { name: 'Overview', href: '/overview', icon: LayoutDashboard },
   { name: 'Client Tracking', href: '/client-tracking', icon: Users },
   { name: 'Chats', href: '/chats', icon: MessageCircle },
   { name: 'knowledge-base 101', href: '/knowledge-base', icon: Database },
   { name: 'Chat Playground', href: '/playground', icon: Terminal },
   { name: 'Canvas Flow', href: '/canvas-flow', icon: Workflow },
-  { name: 'Voiceflow Version', href: '/voiceflow-version', icon: Layout },
+]
+
+const folders: NavFolder[] = [
+  {
+    name: 'SYSEME V3',
+    items: [
+      { name: 'Voiceflow Version', href: '/voiceflow-version', icon: Layout },
+    ],
+  },
+  {
+    name: 'Analytics Systeme',
+    items: [],
+  },
 ]
 
 export function Sidebar() {
   const pathname = usePathname()
   const [isCollapsed, setIsCollapsed] = useState(false)
+  const [openFolders, setOpenFolders] = useState<Record<string, boolean>>({
+    'SYSEME V3': true,
+    'Analytics Systeme': false,
+  })
+
+  const toggleFolder = (folderName: string) => {
+    if (isCollapsed) {
+      setIsCollapsed(false)
+      setOpenFolders((prev) => ({ ...prev, [folderName]: true }))
+      return
+    }
+    setOpenFolders((prev) => ({ ...prev, [folderName]: !prev[folderName] }))
+  }
 
   return (
     <div
@@ -69,6 +108,88 @@ export function Sidebar() {
                 />
                 {!isCollapsed && <span className="truncate">{item.name}</span>}
               </Link>
+            )
+          })}
+
+          {folders.map((folder) => {
+            const isOpen = !!openFolders[folder.name]
+            const hasActiveChild = folder.items.some((item) =>
+              pathname.startsWith(item.href)
+            )
+            const FolderIcon = isOpen && !isCollapsed ? FolderOpen : Folder
+
+            return (
+              <div key={folder.name} className="space-y-1">
+                <button
+                  type="button"
+                  onClick={() => toggleFolder(folder.name)}
+                  title={isCollapsed ? folder.name : undefined}
+                  aria-expanded={isOpen}
+                  className={`
+                    group flex w-full items-center py-2 text-sm font-medium rounded-md transition-all
+                    ${isCollapsed ? 'justify-center px-0' : 'px-2 justify-between'}
+                    ${isCollapsed && hasActiveChild
+                      ? 'bg-blue-100 text-blue-700'
+                      : 'text-gray-600 hover:bg-gray-100 hover:text-gray-900'}
+                  `}
+                >
+                  <span className="flex items-center min-w-0">
+                    <FolderIcon
+                      className={`
+                        h-5 w-5 shrink-0 transition-all
+                        ${!isCollapsed && 'mr-3'}
+                        ${isCollapsed && hasActiveChild
+                          ? 'text-blue-700'
+                          : 'text-gray-400 group-hover:text-gray-500'}
+                      `}
+                      aria-hidden="true"
+                    />
+                    {!isCollapsed && <span className="truncate">{folder.name}</span>}
+                  </span>
+                  {!isCollapsed && (
+                    isOpen ? (
+                      <ChevronDown className="h-4 w-4 shrink-0 text-gray-400" aria-hidden="true" />
+                    ) : (
+                      <ChevronRight className="h-4 w-4 shrink-0 text-gray-400" aria-hidden="true" />
+                    )
+                  )}
+                </button>
+
+                {!isCollapsed && isOpen && (
+                  <div className="ml-4 space-y-1 border-l border-gray-200 pl-2">
+                    {folder.items.length === 0 ? (
+                      <div className="px-2 py-1.5 text-xs text-gray-400 italic">
+                        Empty folder
+                      </div>
+                    ) : (
+                      folder.items.map((item) => {
+                        const isActive = pathname.startsWith(item.href)
+                        return (
+                          <Link
+                            key={item.name}
+                            href={item.href}
+                            className={`
+                              group flex items-center px-2 py-2 text-sm font-medium rounded-md transition-all
+                              ${isActive
+                                ? 'bg-blue-100 text-blue-700'
+                                : 'text-gray-600 hover:bg-gray-100 hover:text-gray-900'}
+                            `}
+                          >
+                            <item.icon
+                              className={`
+                                mr-3 h-4 w-4 shrink-0 transition-all
+                                ${isActive ? 'text-blue-700' : 'text-gray-400 group-hover:text-gray-500'}
+                              `}
+                              aria-hidden="true"
+                            />
+                            <span className="truncate">{item.name}</span>
+                          </Link>
+                        )
+                      })
+                    )}
+                  </div>
+                )}
+              </div>
             )
           })}
         </nav>
