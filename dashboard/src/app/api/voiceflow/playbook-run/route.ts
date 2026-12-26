@@ -437,7 +437,7 @@ export async function POST(req: Request) {
           } catch (e: any) {
             tcSuccess = false
             tcError = e?.message || "Tool execution error"
-            toolResult = tcError
+            toolResult = tcError || "Tool execution error"
           }
         } else {
           tcSuccess = false

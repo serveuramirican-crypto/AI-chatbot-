@@ -237,6 +237,12 @@ export function useVfWidgetExecutor() {
       setLoading(true)
       setRunState("running")
       const startedAt = typeof performance !== "undefined" ? performance.now() : Date.now()
+      const stepLogs: Array<{
+        nodeId?: string
+        nodeLabel?: string
+        level: string
+        message: string
+      }> = []
       const res = await executeVfGraph({
         nodes: nodesRef.current,
         edges: edgesRef.current,
@@ -246,6 +252,14 @@ export function useVfWidgetExecutor() {
         userInput: opts?.userInput,
         guard: guardRef.current,
         callbacks: {
+          onLog: (log) => {
+            stepLogs.push({
+              nodeId: log.nodeId,
+              nodeLabel: log.nodeLabel,
+              level: log.level,
+              message: log.message,
+            })
+          },
           onMessage: (m) => {
             const elapsedMs = Math.round(
               (typeof performance !== "undefined" ? performance.now() : Date.now()) - startedAt
@@ -271,7 +285,6 @@ export function useVfWidgetExecutor() {
                 data: {
                   role: m.role === "user" ? "user" : "assistant",
                   text: m.text,
-                  nodeId: m.nodeId,
                   latencyMs: elapsedMs,
                   hasButtons: Boolean(m.buttons && m.buttons.length > 0),
                 },
@@ -297,18 +310,21 @@ export function useVfWidgetExecutor() {
         },
       })
 
-      if (res.logs && res.logs.length > 0) {
+      if (stepLogs.length > 0) {
         trackEvent(
-          res.logs.map((log) => ({
-            type: "workflow_step",
-            data: {
-              nodeId: log.nodeId,
-              nodeType: log.nodeType,
-              nodeLabel: log.nodeLabel,
-              status: log.status,
-              summary: log.summary,
-            },
-          }))
+          stepLogs.map((log) => {
+            const node = nodesRef.current.find((n) => n.id === log.nodeId)
+            return {
+              type: "workflow_step",
+              data: {
+                nodeId: log.nodeId,
+                nodeType: node?.type || "node",
+                nodeLabel: log.nodeLabel,
+                status: log.level === "error" ? "error" : "ok",
+                summary: log.message,
+              },
+            }
+          })
         )
       }
 
