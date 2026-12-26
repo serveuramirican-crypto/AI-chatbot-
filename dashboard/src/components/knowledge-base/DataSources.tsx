@@ -132,10 +132,50 @@ export function DataSources() {
 
   useEffect(() => {
     fetchProducts()
+
+    // 1. Real-time Supabase listener (instant updates from Shopify webhooks)
+    const channel = supabase
+      .channel("kb-products-realtime")
+      .on(
+        "postgres_changes",
+        { event: "*", schema: "public", table: "products" },
+        () => {
+          void fetchProducts(true)
+        }
+      )
+      .subscribe()
+
+    // 2. Silent background sync from Shopify on mount, focus, and every 30s
+    let syncingBg = false
+    const runSilentSync = async () => {
+      if (syncingBg) return
+      syncingBg = true
+      try {
+        const res = await fetch("/api/shopify/sync-products", { method: "POST" })
+        if (res.ok) {
+          await fetchProducts(true)
+        }
+      } catch {
+        // ignore silent background sync errors
+      } finally {
+        syncingBg = false
+      }
+    }
+
+    void runSilentSync()
+    const interval = setInterval(runSilentSync, 30_000)
+    const onFocus = () => void runSilentSync()
+    window.addEventListener("focus", onFocus)
+
+    return () => {
+      clearInterval(interval)
+      window.removeEventListener("focus", onFocus)
+      void supabase.removeChannel(channel)
+    }
   }, [])
 
-  async function fetchProducts() {
-    setLoading(true)
+  async function fetchProducts(silent = false) {
+    if (!silent) setLoading(true)
     const { data } = await supabase
       .from("products")
       .select("*")
@@ -143,7 +183,7 @@ export function DataSources() {
       .order("created_at", { ascending: false })
 
     setProducts((data as ShopifyProductRow[]) || [])
-    setLoading(false)
+    if (!silent) setLoading(false)
   }
 
   async function handleSyncShopify() {
