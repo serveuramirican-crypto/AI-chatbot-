@@ -16,8 +16,10 @@ import {
   AlertTriangle,
   Menu,
   ExternalLink,
+  Plus,
 } from "lucide-react"
 import Link from "next/link"
+import { createWorkflowVariable } from "@/lib/setStore"
 import type {
   VfEdge,
   VfNode,
@@ -69,6 +71,7 @@ const DEFAULT_LABELS: Record<VfNodeType, string> = {
   function: "Function tool",
   integration: "Integration tool",
   mcp: "MCP tool",
+  add_to_cart: "Add to Cart",
   set: "Set",
   condition: "Condition",
   operator: "Operator",
@@ -128,6 +131,16 @@ function createNewNode(type: VfNodeType, position: { x: number; y: number }): Vf
     case "api":
       base.data = { apiMethod: "GET", apiUrl: "", apiHeaders: [], apiResponseVariable: "api_response" }
       break
+    case "add_to_cart":
+      base.data = {
+        cartProductQuery: "{{last_utterance}}",
+        cartSize: "{{selected_size}}",
+        cartColor: "{{selected_color}}",
+        cartVariantQuery: "",
+        cartQuantity: "1",
+        cartConfirmationPrompt: "Shall I confirm adding this to your cart?",
+      }
+      break
     case "set":
       base.data = { assignments: [] }
       break
@@ -171,6 +184,28 @@ export default function VfWorkspace() {
     "selected_color",
     "greeting",
   ])
+  const [newVariableName, setNewVariableName] = useState("")
+  const [creatingVariable, setCreatingVariable] = useState(false)
+
+  const handleCreateVariable = async (e: React.FormEvent) => {
+    e.preventDefault()
+    const clean = newVariableName.trim().replace(/^\{+|\}+$/g, "").replace(/[^a-zA-Z0-9_]/g, "_")
+    if (!clean) return
+    if (availableVariables.includes(clean)) {
+      showToast(`Variable {${clean}} already exists`)
+      return
+    }
+    setCreatingVariable(true)
+    const created = await createWorkflowVariable(clean, "string")
+    setCreatingVariable(false)
+    setAvailableVariables((prev) => (prev.includes(clean) ? prev : [...prev, clean]))
+    setNewVariableName("")
+    if (created) {
+      showToast(`Created variable {${created.name}}`)
+    } else {
+      showToast(`Added variable {${clean}} locally`)
+    }
+  }
 
   // Canvas viewport & tools
   const [pan, setPan] = useState({ x: 80, y: 40 })
@@ -1059,7 +1094,29 @@ export default function VfWorkspace() {
                 <DataSources />
               </div>
             ) : activeSection === "variables" ? (
-              <div className="rounded-xl border border-zinc-200 p-4 space-y-3">
+              <div className="rounded-xl border border-zinc-200 p-4 space-y-4">
+                <form onSubmit={handleCreateVariable} className="flex items-center gap-2">
+                  <input
+                    type="text"
+                    value={newVariableName}
+                    onChange={(e) => setNewVariableName(e.target.value)}
+                    placeholder="New variable name (e.g. selected_product)"
+                    className="flex-1 rounded-lg border border-zinc-200 bg-white px-3 py-2 text-xs text-zinc-800 placeholder:text-zinc-400 focus:border-blue-500 focus:outline-none font-mono"
+                  />
+                  <button
+                    type="submit"
+                    disabled={creatingVariable || !newVariableName.trim()}
+                    className="inline-flex items-center gap-1.5 rounded-lg bg-[#2E75F6] px-3.5 py-2 text-xs font-semibold text-white hover:bg-blue-700 disabled:opacity-50 transition"
+                  >
+                    {creatingVariable ? (
+                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                    ) : (
+                      <Plus className="h-3.5 w-3.5" />
+                    )}
+                    Create Variable
+                  </button>
+                </form>
+
                 <p className="text-xs text-zinc-600">
                   Shared workflow variables from your Supabase <code>workflow_variables</code> table:
                 </p>

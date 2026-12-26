@@ -24,6 +24,7 @@ import {
   Plus,
   ImageIcon,
   Link2,
+  ShoppingCart,
 } from "lucide-react"
 import type { VfNode, VfNodeType, VfPlaybook } from "@/types/voiceflow"
 import { getNodeOutputPorts } from "@/lib/voiceflow/vfEngine"
@@ -174,6 +175,7 @@ const NODE_ICONS: Record<VfNodeType, React.ComponentType<{ className?: string }>
   function: Code2,
   integration: Plug,
   mcp: Cpu,
+  add_to_cart: ShoppingCart,
   set: Sliders,
   condition: GitBranch,
   operator: Bot,
@@ -206,6 +208,10 @@ function getPreviewText(node: VfNode): string {
       return d.integrationProvider || "Select integration tool"
     case "mcp":
       return d.mcpToolName?.trim() || "Select MCP tool"
+    case "add_to_cart":
+      return d.cartProductQuery?.trim()
+        ? `Add ${d.cartProductQuery} to cart`
+        : "Configure Shopify product"
     case "set":
       return d.assignments?.length ? `${d.assignments.length} variable(s)` : "Set variable"
     case "condition":

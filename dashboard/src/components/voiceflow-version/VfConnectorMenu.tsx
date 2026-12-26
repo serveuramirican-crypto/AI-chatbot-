@@ -26,6 +26,7 @@ import {
   MousePointerClick,
   Ear,
   GitBranch,
+  ShoppingCart,
 } from "lucide-react"
 import type { VfNode, VfNodeType } from "@/types/voiceflow"
 
@@ -53,6 +54,7 @@ const CATEGORY_ITEMS: {
       { label: "Set variable", icon: Sliders, nodeType: "set" },
       { label: "Integration", icon: Plug, nodeType: "integration" },
       { label: "MCP", icon: Cpu, nodeType: "mcp" },
+      { label: "Add to Cart", icon: ShoppingCart, nodeType: "add_to_cart" },
       { label: "API", icon: Globe, nodeType: "api" },
       { label: "Function", icon: Code2, nodeType: "function" },
       { label: "Code", icon: FileCode2, nodeType: "code" },
@@ -91,6 +93,7 @@ const CATEGORY_ITEMS: {
       { label: "Function", icon: Code2, nodeType: "function" },
       { label: "Integration", icon: Plug, nodeType: "integration" },
       { label: "MCP", icon: Cpu, nodeType: "mcp" },
+      { label: "Add to Cart", icon: ShoppingCart, nodeType: "add_to_cart" },
     ],
   },
   {

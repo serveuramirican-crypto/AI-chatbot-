@@ -21,6 +21,7 @@ import {
   BookOpen,
   Users,
   ChevronDown,
+  ShoppingCart,
 } from "lucide-react"
 import type { VfNodeType } from "@/types/voiceflow"
 
@@ -49,6 +50,7 @@ const TOOLS_ITEMS: VfLibraryItem[] = [
   { type: "function", label: "Function", icon: Code2, description: "Execute a reusable function" },
   { type: "integration", label: "Integration", icon: Plug, description: "Connect external CRM/store tools" },
   { type: "mcp", label: "MCP", icon: Cpu, description: "Call an MCP server tool" },
+  { type: "add_to_cart", label: "Add to Cart", icon: ShoppingCart, description: "Confirm & add Shopify product to cart" },
 ]
 
 const LOGIC_ITEMS: VfLibraryItem[] = [

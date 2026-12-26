@@ -342,6 +342,28 @@ export default function VfRunDrawer({
     [playbooks, messages]
   )
 
+  const resolveCartItem = useCallback(
+    async (params: {
+      productQuery: string
+      variantId?: string
+      size?: string
+      color?: string
+      variantQuery?: string
+    }) => {
+      try {
+        const res = await fetch("/api/voiceflow/cart-resolve", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(params),
+        })
+        return await res.json()
+      } catch (err: any) {
+        return { ok: false, error: err?.message || "Failed to resolve Shopify product" }
+      }
+    },
+    []
+  )
+
   const runFrom = useCallback(
     async (opts?: { startNodeId?: string; initialPortId?: string; userInput?: string }) => {
       setStatus("running")
@@ -361,6 +383,7 @@ export default function VfRunDrawer({
           onCallAI: callAI,
           onRunPlaybook: runPlaybook,
           onLoadWorkflow: loadVfWorkflow,
+          onResolveCartItem: resolveCartItem,
         },
       })
 
@@ -379,7 +402,7 @@ export default function VfRunDrawer({
         setStatus("completed")
       }
     },
-    [nodes, edges, callAI]
+    [nodes, edges, callAI, runPlaybook, resolveCartItem]
   )
 
   const startNewChat = useCallback(() => {
@@ -623,47 +646,94 @@ export default function VfRunDrawer({
               )}
 
               {m.cartProposal && (
-                <div className="mt-2 w-full max-w-[85%] rounded-xl border border-emerald-200 bg-white p-3 shadow-xs space-y-2">
-                  <div className="flex items-center gap-2.5">
+                <div className="mt-2 w-full max-w-[85%] rounded-2xl border border-zinc-200 bg-white p-3.5 shadow-xs space-y-3">
+                  <div className="flex items-center justify-between">
+                    <span className="text-[11px] font-semibold text-zinc-900">
+                      Your cart proposal
+                    </span>
+                    {m.cartProposal.variantId && (
+                      <span className="text-[10px] font-mono text-zinc-400">
+                        #{m.cartProposal.variantId}
+                      </span>
+                    )}
+                  </div>
+
+                  <div className="flex items-center gap-3">
                     {m.cartProposal.imageUrl ? (
                       // eslint-disable-next-line @next/next/no-img-element
                       <img
                         src={m.cartProposal.imageUrl}
                         alt={m.cartProposal.productTitle}
-                        className="h-11 w-11 rounded-lg object-cover border border-zinc-200"
+                        className="h-14 w-14 rounded-xl object-cover border border-zinc-200 shrink-0"
                       />
                     ) : (
-                      <div className="flex h-11 w-11 items-center justify-center rounded-lg bg-emerald-50 text-emerald-600">
-                        <ShoppingBag className="h-5 w-5" />
+                      <div className="flex h-14 w-14 shrink-0 items-center justify-center rounded-xl bg-zinc-100 text-zinc-500 border border-zinc-200">
+                        <ShoppingBag className="h-6 w-6" />
                       </div>
                     )}
                     <div className="min-w-0 flex-1">
-                      <div className="text-xs font-semibold text-zinc-900 truncate">
+                      <div className="text-[13px] font-semibold text-zinc-900 truncate">
                         {m.cartProposal.productTitle}
                       </div>
+                      {m.cartProposal.variantTitle && (
+                        <div className="text-[11px] text-zinc-500 mt-0.5">
+                          {m.cartProposal.variantTitle}
+                        </div>
+                      )}
                       <div className="text-[11px] text-zinc-500">
-                        {m.cartProposal.variantTitle ? `${m.cartProposal.variantTitle} · ` : ""}
-                        {m.cartProposal.quantity ? `Qty ${m.cartProposal.quantity}` : ""}
+                        Quantity: {m.cartProposal.quantity ?? 1}
                         {m.cartProposal.price
                           ? ` · ${m.cartProposal.price} ${m.cartProposal.currencyCode || ""}`
                           : ""}
                       </div>
                     </div>
                   </div>
-                  <div className="flex items-center justify-between rounded-lg bg-emerald-50 px-2.5 py-1.5 text-[11px] font-medium text-emerald-800">
-                    <span>
-                      {m.cartProposal.action === "checkout:redirect"
-                        ? "Ready to proceed to Shopify Checkout"
-                        : `Cart action: ${m.cartProposal.action}`}
-                    </span>
-                    <span className="text-[10px] uppercase tracking-wide text-emerald-600">
-                      Storefront Bridge
-                    </span>
+
+                  <div className="border-t border-zinc-100 pt-2.5 space-y-2.5">
+                    {m.chosenButtonId === "confirm" ? (
+                      <div className="inline-flex items-center gap-1 rounded-full bg-emerald-50 border border-emerald-200 px-2.5 py-0.5 text-[11px] font-medium text-emerald-700">
+                        ✓ Confirmed (Added to Shopify cart)
+                      </div>
+                    ) : m.chosenButtonId === "cancel" ? (
+                      <div className="inline-flex items-center rounded-full bg-zinc-100 px-2.5 py-0.5 text-[11px] font-medium text-zinc-500">
+                        Cancelled
+                      </div>
+                    ) : (
+                      <>
+                        <div className="inline-flex items-center rounded-full bg-amber-50 border border-amber-200/80 px-2.5 py-0.5 text-[11px] font-medium text-amber-800">
+                          Waiting for confirmation
+                        </div>
+                        {m.buttons && m.buttons.length > 0 && status === "waiting" && (
+                          <div className="grid grid-cols-2 gap-2 pt-0.5">
+                            {m.buttons.map((b) => {
+                              const isConfirm = b.id === "confirm"
+                              return (
+                                <button
+                                  key={b.id}
+                                  type="button"
+                                  onClick={() => handleButtonClick(m.id, b)}
+                                  className={`rounded-lg py-2 text-xs font-semibold transition ${
+                                    isConfirm
+                                      ? "bg-zinc-900 text-white hover:bg-zinc-800"
+                                      : "border border-zinc-200 bg-white text-zinc-700 hover:bg-zinc-50"
+                                  }`}
+                                >
+                                  {b.label}
+                                </button>
+                              )
+                            })}
+                          </div>
+                        )}
+                      </>
+                    )}
                   </div>
                 </div>
               )}
 
-              {m.buttons && m.buttons.length > 0 && (!m.cards || m.cards.length === 0) && (
+              {m.buttons &&
+                m.buttons.length > 0 &&
+                (!m.cards || m.cards.length === 0) &&
+                !m.cartProposal && (
                 <div className="mt-2 flex flex-wrap gap-1.5">
                   {m.buttons.map((b) => {
                     const chosen = m.chosenButtonId === b.id

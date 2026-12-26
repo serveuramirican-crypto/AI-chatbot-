@@ -30,6 +30,7 @@ export type VfNodeType =
   | "function"
   | "integration"
   | "mcp"
+  | "add_to_cart"
   // Logic
   | "set"
   | "condition"
@@ -188,6 +189,17 @@ export interface VfNodeData {
   mcpToolName?: string
   mcpArgsJson?: string
   mcpOutputVariable?: string
+
+  // Add to Cart (Shopify)
+  cartProductQuery?: string
+  cartVariantId?: string
+  cartSize?: string
+  cartColor?: string
+  cartVariantQuery?: string
+  cartQuantity?: string
+  cartConfirmationPrompt?: string
+  cartPrice?: string
+  cartImageUrl?: string
 
   // Set
   assignments?: VfSetAssignment[]

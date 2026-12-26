@@ -460,7 +460,7 @@ function WidgetContent() {
                         )}
 
                         {/* Canvas-flow routing buttons (identical to RunModal) */}
-                        {msg.role === "bot" && msg.buttons && msg.buttons.length > 0 && !msg.isCarousel && (
+                        {msg.role === "bot" && msg.buttons && msg.buttons.length > 0 && !msg.isCarousel && !msg.cartProposal && (
                           <div className="flex flex-col gap-1.5 w-full max-w-[80%]">
                             {msg.buttons.map((btn) => {
                               const isChosen = msg.chosenButtonId === btn.id;
@@ -579,6 +579,9 @@ function WidgetContent() {
                                           ...prev,
                                           [msg.id]: { status: "confirmed" },
                                         }))
+                                        if (vfExecutor.isActive) {
+                                          vfExecutor.handleButtonClick("Confirm", "confirm", msg.id)
+                                        }
                                       } catch (err) {
                                         setCartProposalStates((prev) => ({
                                           ...prev,
@@ -600,12 +603,15 @@ function WidgetContent() {
                                   </button>
                                   <button
                                     disabled={cartProposalStates[msg.id]?.status === "busy"}
-                                    onClick={() =>
+                                    onClick={() => {
                                       setCartProposalStates((prev) => ({
                                         ...prev,
                                         [msg.id]: { status: "cancelled" },
                                       }))
-                                    }
+                                      if (vfExecutor.isActive) {
+                                        vfExecutor.handleButtonClick("Cancel", "cancel", msg.id)
+                                      }
+                                    }}
                                     className="rounded-lg border border-gray-200 px-3 py-2 text-xs font-medium text-gray-600 hover:bg-gray-50 transition"
                                   >
                                     Cancel

@@ -113,6 +113,12 @@ export function getNodeOutputPorts(node: VfNode): VfPort[] {
         { id: "failure", label: "Fail", kind: "failure" },
       ]
 
+    case "add_to_cart":
+      return [
+        { id: "btn:confirm", label: "Confirm", kind: "button" },
+        { id: "btn:cancel", label: "Cancel", kind: "button" },
+      ]
+
     case "set":
       return [{ id: "default", label: "Next", kind: "default" }]
 
@@ -257,6 +263,22 @@ export interface VfEngineCallbacks {
     error?: string
   }>
   onLoadWorkflow?: (workflowId: string) => Promise<VfWorkflow | null>
+  onResolveCartItem?: (params: {
+    productQuery: string
+    variantId?: string
+    size?: string
+    color?: string
+    variantQuery?: string
+  }) => Promise<{
+    ok: boolean
+    variantId?: string
+    productTitle?: string
+    variantTitle?: string
+    price?: string
+    currencyCode?: string
+    imageUrl?: string
+    error?: string
+  }>
   onFetch?: typeof fetch
 }
 
@@ -625,6 +647,89 @@ export async function executeVfGraph(options: {
         return {
           status: "waiting",
           awaiting: { nodeId: node.id, mode: "text", saveVariable: targetVar },
+          variables,
+          stepsExecuted: guard.getTotalSteps(),
+        }
+      }
+
+      case "add_to_cart": {
+        const productQuery = interpolateVariables(d.cartProductQuery || "", variables).trim()
+        const size = interpolateVariables(d.cartSize || "", variables).trim()
+        const color = interpolateVariables(d.cartColor || "", variables).trim()
+        const variantQuery = interpolateVariables(d.cartVariantQuery || "", variables).trim()
+        const explicitVariantId = interpolateVariables(d.cartVariantId || "", variables).trim()
+        const rawQty = parseInt(interpolateVariables(d.cartQuantity || "1", variables), 10)
+        const quantity = Number.isFinite(rawQty) && rawQty >= 1 && rawQty <= 99 ? rawQty : 1
+        const confirmationPrompt =
+          interpolateVariables(
+            d.cartConfirmationPrompt || "Shall I confirm adding this to your cart?",
+            variables
+          ).trim() || "Shall I confirm adding this to your cart?"
+
+        let resolvedVariantId = explicitVariantId || undefined
+        let productTitle = productQuery || "Product"
+        let variantTitle = [color, size, variantQuery].filter(Boolean).join(" / ") || undefined
+        let price = d.cartPrice
+        let currencyCode: string | undefined
+        let imageUrl = d.cartImageUrl
+
+        if (callbacks?.onResolveCartItem) {
+          try {
+            const resolved = await callbacks.onResolveCartItem({
+              productQuery,
+              variantId: explicitVariantId || undefined,
+              size: size || undefined,
+              color: color || undefined,
+              variantQuery: variantQuery || undefined,
+            })
+            if (resolved.variantId) resolvedVariantId = resolved.variantId
+            if (resolved.productTitle) productTitle = resolved.productTitle
+            if (resolved.variantTitle) variantTitle = resolved.variantTitle
+            if (resolved.price) price = resolved.price
+            if (resolved.currencyCode) currencyCode = resolved.currencyCode
+            if (resolved.imageUrl) imageUrl = resolved.imageUrl
+            if (resolved.ok) {
+              emitLog(
+                "info",
+                `Resolved Shopify variant: ${productTitle}${variantTitle ? ` (${variantTitle})` : ""} [id=${resolvedVariantId}]`,
+                node
+              )
+            } else if (resolved.error) {
+              emitLog("warn", `Shopify lookup note: ${resolved.error}`, node)
+            }
+          } catch (err: any) {
+            emitLog("warn", `Shopify lookup failed: ${err?.message || "unknown error"}`, node)
+          }
+        }
+
+        const confirmButtons: VfCardButton[] = [
+          { id: "confirm", label: "Confirm" },
+          { id: "cancel", label: "Cancel" },
+        ]
+
+        emitMsg("bot", confirmationPrompt, {
+          cartProposal: {
+            action: "cart:add",
+            variantId: resolvedVariantId,
+            quantity,
+            productTitle,
+            variantTitle,
+            price,
+            currencyCode,
+            imageUrl,
+            requiresConfirmation: true,
+          },
+          buttons: confirmButtons,
+        })
+
+        return {
+          status: "waiting",
+          awaiting: {
+            nodeId: node.id,
+            mode: "buttons",
+            buttons: confirmButtons,
+            noMatchSupported: false,
+          },
           variables,
           stepsExecuted: guard.getTotalSteps(),
         }

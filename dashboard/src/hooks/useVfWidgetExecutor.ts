@@ -127,6 +127,28 @@ export function useVfWidgetExecutor() {
     []
   )
 
+  const resolveCartItem = useCallback(
+    async (params: {
+      productQuery: string
+      variantId?: string
+      size?: string
+      color?: string
+      variantQuery?: string
+    }) => {
+      try {
+        const res = await fetch("/api/voiceflow/cart-resolve", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(params),
+        })
+        return await res.json()
+      } catch (err: any) {
+        return { ok: false, error: err?.message || "Failed to resolve Shopify product" }
+      }
+    },
+    []
+  )
+
   const runFrom = useCallback(
     async (opts?: { startNodeId?: string; initialPortId?: string; userInput?: string }) => {
       setLoading(true)
@@ -155,6 +177,7 @@ export function useVfWidgetExecutor() {
           onCallAI: callAI,
           onRunPlaybook: runPlaybook,
           onLoadWorkflow: loadVfWorkflow,
+          onResolveCartItem: resolveCartItem,
         },
       })
 
@@ -168,7 +191,7 @@ export function useVfWidgetExecutor() {
         setRunState("done")
       }
     },
-    [callAI, runPlaybook]
+    [callAI, runPlaybook, resolveCartItem]
   )
 
   // Bootstrap active published Voiceflow workflow

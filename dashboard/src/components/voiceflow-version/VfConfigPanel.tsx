@@ -764,6 +764,106 @@ export default function VfConfigPanel({
           </>
         )}
 
+        {/* ADD TO CART (SHOPIFY) */}
+        {node.type === "add_to_cart" && (
+          <>
+            <div className="rounded-lg border border-emerald-200 bg-emerald-50/50 p-2.5 text-[11px] text-emerald-900">
+              Collects product &amp; variant variables, resolves the Shopify variant ID, and asks the customer to{" "}
+              <strong>Confirm</strong> or <strong>Cancel</strong> before adding to the storefront cart.
+            </div>
+
+            <div>
+              <label className="block text-xs font-medium text-zinc-700 mb-1">
+                Product Name / Search Query
+              </label>
+              <input
+                type="text"
+                value={d.cartProductQuery || ""}
+                onChange={(e) => patchData({ cartProductQuery: e.target.value })}
+                placeholder="{{selected_product}} or Black T-shirt"
+                className="w-full rounded-lg border border-zinc-200 px-3 py-2 text-xs text-zinc-800 focus:border-blue-500 focus:outline-none"
+              />
+              {renderVariableQuickInsert((tok) =>
+                patchData({ cartProductQuery: `${d.cartProductQuery || ""}${tok}` })
+              )}
+            </div>
+
+            <div className="grid grid-cols-2 gap-2">
+              <div>
+                <label className="block text-xs font-medium text-zinc-700 mb-1">Size</label>
+                <input
+                  type="text"
+                  value={d.cartSize || ""}
+                  onChange={(e) => patchData({ cartSize: e.target.value })}
+                  placeholder="{{selected_size}}"
+                  className="w-full rounded-lg border border-zinc-200 px-2.5 py-2 text-xs text-zinc-800 focus:border-blue-500 focus:outline-none"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-medium text-zinc-700 mb-1">Color</label>
+                <input
+                  type="text"
+                  value={d.cartColor || ""}
+                  onChange={(e) => patchData({ cartColor: e.target.value })}
+                  placeholder="{{selected_color}}"
+                  className="w-full rounded-lg border border-zinc-200 px-2.5 py-2 text-xs text-zinc-800 focus:border-blue-500 focus:outline-none"
+                />
+              </div>
+            </div>
+
+            <div className="grid grid-cols-2 gap-2">
+              <div>
+                <label className="block text-xs font-medium text-zinc-700 mb-1">
+                  Other Variant (Optional)
+                </label>
+                <input
+                  type="text"
+                  value={d.cartVariantQuery || ""}
+                  onChange={(e) => patchData({ cartVariantQuery: e.target.value })}
+                  placeholder="e.g. Cotton"
+                  className="w-full rounded-lg border border-zinc-200 px-2.5 py-2 text-xs text-zinc-800 focus:border-blue-500 focus:outline-none"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-medium text-zinc-700 mb-1">Quantity</label>
+                <input
+                  type="text"
+                  value={d.cartQuantity || "1"}
+                  onChange={(e) => patchData({ cartQuantity: e.target.value })}
+                  placeholder="1"
+                  className="w-full rounded-lg border border-zinc-200 px-2.5 py-2 text-xs text-zinc-800 focus:border-blue-500 focus:outline-none"
+                />
+              </div>
+            </div>
+
+            <div>
+              <label className="block text-xs font-medium text-zinc-700 mb-1">
+                Direct Shopify Variant ID (Optional)
+              </label>
+              <input
+                type="text"
+                value={d.cartVariantId || ""}
+                onChange={(e) => patchData({ cartVariantId: e.target.value })}
+                placeholder="Numeric ID (auto-resolved if empty)"
+                className="w-full rounded-lg border border-zinc-200 px-3 py-2 text-xs font-mono text-zinc-800 focus:border-blue-500 focus:outline-none"
+              />
+            </div>
+
+            <div>
+              <label className="block text-xs font-medium text-zinc-700 mb-1">
+                Confirmation Message
+              </label>
+              <textarea
+                rows={2}
+                value={d.cartConfirmationPrompt ?? "Shall I confirm adding this to your cart?"}
+                onChange={(e) => patchData({ cartConfirmationPrompt: e.target.value })}
+                placeholder="Shall I confirm adding this to your cart?"
+                className="w-full rounded-lg border border-zinc-200 px-3 py-2 text-xs text-zinc-800 focus:border-blue-500 focus:outline-none resize-none"
+              />
+            </div>
+          </>
+        )}
+
         {/* API */}
         {node.type === "api" && (
           <>
