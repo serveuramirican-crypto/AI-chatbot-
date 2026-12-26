@@ -514,19 +514,28 @@ export async function executeVfGraph(options: {
             buttons: renderedCard.buttons,
           })
           await emitAttachedMsg(d.bottomMessage)
-          if ((renderedCard.buttons ?? []).length > 0) {
+          const cardBtns = renderedCard.buttons ?? []
+          const defaultNext = findNextNodeId(edges, node.id, "default")
+          const hasInteractiveBranch = cardBtns.some(
+            (b) =>
+              edges.some((ed) => ed.source === node.id && ed.sourcePortId === `btn:${b.id}`) ||
+              b.actions?.some((a) => a.type !== "open_url")
+          )
+          if (cardBtns.length > 0 && (hasInteractiveBranch || !defaultNext)) {
             return {
               status: "waiting",
               awaiting: {
                 nodeId: node.id,
                 mode: "buttons",
-                buttons: renderedCard.buttons,
+                buttons: cardBtns,
                 noMatchSupported: !!d.noMatchEnabled,
               },
               variables,
               stepsExecuted: guard.getTotalSteps(),
             }
           }
+          currentNodeId = defaultNext
+          break
         } else {
           await emitAttachedMsg(d.bottomMessage)
         }
@@ -564,7 +573,13 @@ export async function executeVfGraph(options: {
           })
         }
         await emitAttachedMsg(d.bottomMessage)
-        if (allBtns.length > 0) {
+        const defaultNext = findNextNodeId(edges, node.id, "default")
+        const hasInteractiveBranch = allBtns.some(
+          (b) =>
+            edges.some((ed) => ed.source === node.id && ed.sourcePortId === `btn:${b.id}`) ||
+            b.actions?.some((a) => a.type !== "open_url")
+        )
+        if (allBtns.length > 0 && (hasInteractiveBranch || !defaultNext)) {
           return {
             status: "waiting",
             awaiting: {
@@ -577,7 +592,7 @@ export async function executeVfGraph(options: {
             stepsExecuted: guard.getTotalSteps(),
           }
         }
-        currentNodeId = findNextNodeId(edges, node.id, "default")
+        currentNodeId = defaultNext
         break
       }
 
