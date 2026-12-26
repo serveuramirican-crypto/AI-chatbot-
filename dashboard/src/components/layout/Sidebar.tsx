@@ -26,6 +26,7 @@ import {
   Package,
   DollarSign,
   ShieldCheck,
+  BookOpen,
   type LucideIcon,
 } from "lucide-react"
 
@@ -59,6 +60,7 @@ const folders: NavFolder[] = [
   {
     name: 'Analytics Systeme',
     items: [
+      { name: 'Guide', href: '/analytics/guide', icon: BookOpen },
       { name: 'Overview', href: '/analytics/overview', icon: BarChart3 },
       { name: 'Sales Performance', href: '/analytics/sales', icon: ShoppingBag },
       { name: 'Cart & Checkout', href: '/analytics/cart-checkout', icon: ShoppingCart },
