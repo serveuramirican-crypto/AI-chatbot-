@@ -32,6 +32,8 @@ interface ChatSidebarProps {
   onClearChecked: () => void;
   onBulkDelete: (ids: string[]) => void;
   onBulkResolve?: (ids: string[]) => void;
+  onDeleteAll?: () => void;
+  newIds?: Set<string>;
   onExportCsv?: () => void;
 }
 
@@ -71,6 +73,8 @@ export function ChatSidebar({
   onClearChecked,
   onBulkDelete,
   onBulkResolve,
+  onDeleteAll,
+  newIds,
   onExportCsv,
 }: ChatSidebarProps) {
   const [showSearch, setShowSearch] = useState(false);
@@ -143,6 +147,16 @@ export function ChatSidebar({
           >
             <History className="w-4 h-4" />
           </button>
+          {onDeleteAll && conversations.length > 0 && (
+            <button
+              type="button"
+              onClick={onDeleteAll}
+              className="p-1.5 text-zinc-400 hover:text-red-400 hover:bg-red-500/10 rounded-md transition-colors"
+              title="Delete all conversations"
+            >
+              <Trash2 className="w-4 h-4" />
+            </button>
+          )}
         </div>
 
         {/* Filter Popover */}
@@ -241,6 +255,7 @@ export function ChatSidebar({
           sortedConversations.map((conv) => {
             const isSelected = selectedId === conv.id;
             const isChecked = checkedIds.includes(conv.id);
+            const isNew = newIds?.has(conv.id) ?? false;
             const interactionCount = conv.chat_messages?.length || 0;
             const displayTime = formatSidebarDate(conv.last_interaction || conv.created_at);
             const isResolved = conv.status === 'resolved' || conv.status === 'closed';
@@ -260,6 +275,8 @@ export function ChatSidebar({
                 className={`w-full text-left px-4 py-3.5 transition-colors cursor-pointer flex items-center gap-3 border-l-2 ${
                   isSelected
                     ? 'bg-[#09213c] border-l-blue-500'
+                    : isNew
+                    ? 'bg-emerald-500/[0.06] border-l-emerald-400 hover:bg-emerald-500/[0.1]'
                     : 'bg-transparent border-l-transparent hover:bg-zinc-900/60'
                 }`}
               >
@@ -268,6 +285,12 @@ export function ChatSidebar({
                   <div className="w-9 h-9 rounded-full bg-zinc-200 text-zinc-700 flex items-center justify-center">
                     <User className="w-5 h-5" />
                   </div>
+                  {isNew && (
+                    <span
+                      className="absolute -top-0.5 -left-0.5 w-3 h-3 rounded-full bg-emerald-400 ring-2 ring-[#07080a] animate-pulse"
+                      title="New conversation"
+                    />
+                  )}
                   <span
                     className={`absolute -bottom-0.5 -right-0.5 w-4 h-4 rounded-sm border border-[#07080a] flex items-center justify-center ${
                       conv.is_taken_over
@@ -294,6 +317,11 @@ export function ChatSidebar({
                     <span className="font-semibold text-[13px] text-zinc-100 truncate">
                       {conv.user_name || conv.id}
                     </span>
+                    {isNew && (
+                      <span className="px-1.5 py-0.5 rounded-full bg-emerald-500/20 border border-emerald-500/40 text-emerald-300 text-[9px] font-bold uppercase tracking-wider shrink-0">
+                        New
+                      </span>
+                    )}
                     {conv.is_taken_over && (
                       <span className="w-1.5 h-1.5 rounded-full bg-orange-400 shrink-0" title="Human control" />
                     )}

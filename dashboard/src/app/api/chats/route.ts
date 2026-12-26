@@ -434,12 +434,22 @@ export async function POST(req: NextRequest) {
 
 /**
  * DELETE /api/chats
- * Deletes selected conversations (expects `{ ids: Array<{ id: string; source: string }> }`).
+ * Deletes selected conversations (expects `{ items: Array<{ id: string; source?: string }> }`)
+ * or all conversations when `{ deleteAll: true }` is passed.
  */
 export async function DELETE(req: NextRequest) {
   try {
     const db = getDb()
     const body = await req.json()
+
+    if (body?.deleteAll === true) {
+      await db.from('chat_messages').delete().neq('id', '00000000-0000-0000-0000-000000000000')
+      await db.from('chat_sessions').delete().neq('id', '00000000-0000-0000-0000-000000000000')
+      await db.from('messages').delete().neq('message_id', '__never__')
+      await db.from('conversations').delete().neq('conversation_id', '__never__')
+      return NextResponse.json({ ok: true, deletedAll: true })
+    }
+
     const items: Array<{ id: string; source?: string }> = body?.items || []
 
     if (!Array.isArray(items) || items.length === 0) {
