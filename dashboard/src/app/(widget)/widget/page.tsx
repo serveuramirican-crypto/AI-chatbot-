@@ -3,7 +3,7 @@
 import { Suspense, useEffect, useState, useRef } from "react"
 import { useSearchParams } from "next/navigation"
 import { supabase } from "@/lib/supabase"
-import { MessageSquare, X, Send, ArrowLeft, ArrowRight, Search, ChevronRight, Bot, MousePointerClick } from "lucide-react"
+import { MessageSquare, X, Send, ArrowLeft, ArrowRight, Search, ChevronRight, Bot, MousePointerClick, ThumbsUp, ThumbsDown } from "lucide-react"
 import { useWorkflowExecutor } from "@/hooks/useWorkflowExecutor"
 import { useVfWidgetExecutor } from "@/hooks/useVfWidgetExecutor"
 import { DEFAULT_VF_WIDGET_LOGO } from "@/lib/voiceflow/vfWorkflowStore"
@@ -165,6 +165,7 @@ function WidgetContent() {
   const [cartProposalStates, setCartProposalStates] = useState<
     Record<string, { status: "pending" | "busy" | "confirmed" | "cancelled" | "error"; error?: string }>
   >({})
+  const [feedbackStates, setFeedbackStates] = useState<Record<string, "up" | "down">>({})
 
   const chatEndRef = useRef<HTMLDivElement>(null)
   const pendingCartRequestsRef = useRef<
@@ -556,7 +557,19 @@ function WidgetContent() {
                                   ✓ Verified in your Shopify cart
                                 </div>
                                 <button
-                                  onClick={() => sendCartBridgeRequest("checkout:redirect")}
+                                  onClick={() => {
+                                    if (vfExecutor.isActive) {
+                                      vfExecutor.trackEvent({
+                                        type: "checkout_event",
+                                        messageId: msg.id,
+                                        data: {
+                                          stage: "checkout_opened",
+                                          variantId: msg.cartProposal?.variantId,
+                                        },
+                                      })
+                                    }
+                                    sendCartBridgeRequest("checkout:redirect")
+                                  }}
                                   className="w-full rounded-lg bg-gray-900 py-2 text-xs font-semibold text-white hover:bg-gray-800 transition"
                                 >
                                   Proceed to Checkout →
@@ -591,9 +604,38 @@ function WidgetContent() {
                                           [msg.id]: { status: "confirmed" },
                                         }))
                                         if (vfExecutor.isActive) {
+                                          vfExecutor.trackEvent({
+                                            type: "cart_action",
+                                            messageId: msg.id,
+                                            data: {
+                                              action: proposal.action === "cart:update" ? "cart:update" : proposal.action === "cart:remove" ? "cart:remove" : "cart:add",
+                                              variantId: proposal.variantId,
+                                              productTitle: proposal.productTitle,
+                                              variantTitle: proposal.variantTitle,
+                                              quantity: proposal.quantity ?? 1,
+                                              price: proposal.price,
+                                              currencyCode: proposal.currencyCode || "USD",
+                                              confirmedByCustomer: true,
+                                              success: true,
+                                            },
+                                          })
                                           vfExecutor.handleButtonClick("Confirm", "confirm", msg.id)
                                         }
                                       } catch (err) {
+                                        if (vfExecutor.isActive) {
+                                          vfExecutor.trackEvent({
+                                            type: "cart_action",
+                                            messageId: msg.id,
+                                            data: {
+                                              action: "cart:add",
+                                              variantId: proposal.variantId,
+                                              productTitle: proposal.productTitle,
+                                              quantity: proposal.quantity ?? 1,
+                                              confirmedByCustomer: true,
+                                              success: false,
+                                            },
+                                          })
+                                        }
                                         setCartProposalStates((prev) => ({
                                           ...prev,
                                           [msg.id]: {
@@ -620,6 +662,18 @@ function WidgetContent() {
                                         [msg.id]: { status: "cancelled" },
                                       }))
                                       if (vfExecutor.isActive) {
+                                        vfExecutor.trackEvent({
+                                          type: "cart_action",
+                                          messageId: msg.id,
+                                          data: {
+                                            action: "cart:add",
+                                            variantId: msg.cartProposal?.variantId,
+                                            productTitle: msg.cartProposal?.productTitle,
+                                            quantity: msg.cartProposal?.quantity ?? 1,
+                                            confirmedByCustomer: false,
+                                            success: false,
+                                          },
+                                        })
                                         vfExecutor.handleButtonClick("Cancel", "cancel", msg.id)
                                       }
                                     }}
@@ -630,6 +684,52 @@ function WidgetContent() {
                                 </div>
                               </div>
                             )}
+                          </div>
+                        )}
+                        {useVf && msg.role === "bot" && msg.text && (
+                          <div className="mt-1 flex items-center gap-1.5 pl-1">
+                            <button
+                              type="button"
+                              aria-label="Helpful"
+                              disabled={Boolean(feedbackStates[msg.id])}
+                              onClick={() => {
+                                setFeedbackStates((prev) => ({ ...prev, [msg.id]: "up" }))
+                                vfExecutor.trackEvent({
+                                  type: "feedback",
+                                  messageId: msg.id,
+                                  idempotencyKey: `fb:${msg.id}`,
+                                  data: { rating: 5, sentiment: "positive" },
+                                })
+                              }}
+                              className={`rounded p-1 transition ${
+                                feedbackStates[msg.id] === "up"
+                                  ? "text-emerald-600 bg-emerald-50"
+                                  : "text-gray-300 hover:text-gray-500"
+                              }`}
+                            >
+                              <ThumbsUp className="h-3 w-3" />
+                            </button>
+                            <button
+                              type="button"
+                              aria-label="Not helpful"
+                              disabled={Boolean(feedbackStates[msg.id])}
+                              onClick={() => {
+                                setFeedbackStates((prev) => ({ ...prev, [msg.id]: "down" }))
+                                vfExecutor.trackEvent({
+                                  type: "feedback",
+                                  messageId: msg.id,
+                                  idempotencyKey: `fb:${msg.id}`,
+                                  data: { rating: 1, sentiment: "negative" },
+                                })
+                              }}
+                              className={`rounded p-1 transition ${
+                                feedbackStates[msg.id] === "down"
+                                  ? "text-red-500 bg-red-50"
+                                  : "text-gray-300 hover:text-gray-500"
+                              }`}
+                            >
+                              <ThumbsDown className="h-3 w-3" />
+                            </button>
                           </div>
                         )}
                       </div>

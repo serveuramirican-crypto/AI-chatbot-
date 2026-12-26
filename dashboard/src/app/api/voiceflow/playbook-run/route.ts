@@ -1,3 +1,4 @@
+import crypto from "crypto"
 import { NextResponse } from "next/server"
 import { supabaseServer, supabaseReadOnly } from "@/lib/supabase-server"
 import {
@@ -6,6 +7,14 @@ import {
   executeShopifyAgentTool,
   resolveEnabledShopifyTools,
 } from "@/lib/shopify-agent-tools"
+import {
+  resolveOrCreateTenant,
+  startAgentRun,
+  completeAgentRun,
+  recordToolCall,
+} from "@/lib/db/tenants"
+import { recordUsageCost, recordSupportEvent } from "@/lib/db/analytics"
+import { estimateLlmCostUsd } from "@/lib/analytics/modelPricing"
 
 async function fetchKnowledgeBaseContext(
   userMessage: string,
@@ -98,6 +107,9 @@ export async function POST(req: Request) {
       shopifyCapabilities: reqShopifyCaps,
       subPlaybooks,
       sessionId,
+      conversationId,
+      visitorId,
+      shopDomain,
     } = body
 
     let provider: "openai" | "openrouter" =
@@ -314,6 +326,29 @@ export async function POST(req: Request) {
     ]
 
     let finalReply = ""
+    const runStartedAt = Date.now()
+    const agentRunId = `run_${crypto.randomUUID()}`
+    const resolvedShop =
+      (typeof shopDomain === "string" && shopDomain.trim()) || "demo-preview.myshopify.com"
+    const tenant = await resolveOrCreateTenant(resolvedShop).catch(() => null)
+    const activeSessionId = sessionId || `sess_${Date.now()}`
+    const activeConversationId = conversationId || activeSessionId
+
+    if (tenant) {
+      await startAgentRun({
+        agentRunId,
+        tenantId: tenant.id,
+        shopDomain: tenant.shop_domain,
+        sessionId: activeSessionId,
+        conversationId: activeConversationId,
+        agentId: playbookId || undefined,
+        modelId: `${provider}:${model}`,
+      }).catch(() => {})
+    }
+
+    let totalPromptTokens = 0
+    let totalCompletionTokens = 0
+    let runFailedError: string | undefined
 
     // Bounded tool-calling loop (up to 5 rounds)
     for (let round = 0; round < 5; round++) {
@@ -336,13 +371,30 @@ export async function POST(req: Request) {
 
       if (!response.ok) {
         const errText = await response.text()
+        runFailedError = `${provider.toUpperCase()} error (${response.status}): ${errText.slice(0, 200)}`
+        if (tenant) {
+          await completeAgentRun({
+            agentRunId,
+            tenantId: tenant.id,
+            status: "failed",
+            latencyMs: Date.now() - runStartedAt,
+            promptTokens: totalPromptTokens,
+            completionTokens: totalCompletionTokens,
+            totalTokens: totalPromptTokens + totalCompletionTokens,
+            errorMessage: runFailedError,
+          }).catch(() => {})
+        }
         return NextResponse.json(
-          { error: `${provider.toUpperCase()} error (${response.status}): ${errText.slice(0, 200)}` },
+          { error: runFailedError },
           { status: response.status }
         )
       }
 
       const data = await response.json()
+      if (data?.usage) {
+        totalPromptTokens += Number(data.usage.prompt_tokens || 0)
+        totalCompletionTokens += Number(data.usage.completion_tokens || 0)
+      }
       const choice = data?.choices?.[0]
       const msg = choice?.message
       if (!msg) break
@@ -368,13 +420,96 @@ export async function POST(req: Request) {
           parsedArgs = {}
         }
 
+        const tcStart = Date.now()
+        let tcSuccess = true
+        let tcError: string | undefined
         let toolResult = `Tool "${fnName}" is not available.`
         if (SHOPIFY_AGENT_TOOL_NAMES.has(fnName)) {
           toolCallsExecuted.push(fnName)
-          toolResult = await executeShopifyAgentTool(fnName, parsedArgs, {
-            sessionId: sessionId || undefined,
-            allowedToolNames,
-          })
+          try {
+            toolResult = await executeShopifyAgentTool(fnName, parsedArgs, {
+              sessionId: sessionId || undefined,
+              allowedToolNames,
+            })
+            if (toolResult.toLowerCase().includes('"error"') || toolResult.toLowerCase().includes("failed")) {
+              tcSuccess = false
+            }
+          } catch (e: any) {
+            tcSuccess = false
+            tcError = e?.message || "Tool execution error"
+            toolResult = tcError
+          }
+        } else {
+          tcSuccess = false
+          tcError = "Tool unavailable"
+        }
+
+        if (tenant) {
+          const toolCallId = tc.id || `tc_${crypto.randomUUID()}`
+          await recordToolCall({
+            toolCallId,
+            agentRunId,
+            tenantId: tenant.id,
+            shopDomain: tenant.shop_domain,
+            sessionId: activeSessionId,
+            conversationId: activeConversationId,
+            toolName: fnName,
+            argumentsSanitized: parsedArgs,
+            resultSummary: { preview: String(toolResult).slice(0, 300) },
+            success: tcSuccess,
+            latencyMs: Date.now() - tcStart,
+            errorMessage: tcError,
+          }).catch(() => {})
+
+          if (fnName === "lookup_order") {
+            await recordSupportEvent({
+              tenantId: tenant.id,
+              shopDomain: tenant.shop_domain,
+              sessionId: activeSessionId,
+              conversationId: activeConversationId,
+              agentRunId,
+              toolCallId,
+              eventType: tcSuccess ? "order_lookup_success" : "order_lookup_denied",
+              resolvedByAi: tcSuccess,
+              idempotencyKey: `support:${toolCallId}`,
+            }).catch(() => {})
+          } else if (fnName === "create_support_ticket") {
+            await recordSupportEvent({
+              tenantId: tenant.id,
+              shopDomain: tenant.shop_domain,
+              sessionId: activeSessionId,
+              conversationId: activeConversationId,
+              agentRunId,
+              toolCallId,
+              eventType: "ticket_created",
+              resolvedByAi: false,
+              idempotencyKey: `support:${toolCallId}`,
+            }).catch(() => {})
+          } else if (fnName === "create_return_request") {
+            await recordSupportEvent({
+              tenantId: tenant.id,
+              shopDomain: tenant.shop_domain,
+              sessionId: activeSessionId,
+              conversationId: activeConversationId,
+              agentRunId,
+              toolCallId,
+              eventType: "return_requested",
+              resolvedByAi: tcSuccess,
+              idempotencyKey: `support:${toolCallId}`,
+            }).catch(() => {})
+          } else if (fnName === "escalate_to_human") {
+            await recordSupportEvent({
+              tenantId: tenant.id,
+              shopDomain: tenant.shop_domain,
+              sessionId: activeSessionId,
+              conversationId: activeConversationId,
+              agentRunId,
+              toolCallId,
+              eventType: "human_escalated",
+              resolvedByAi: false,
+              idempotencyKey: `support:${toolCallId}`,
+            }).catch(() => {})
+          }
         }
 
         currentMessages.push({
@@ -383,6 +518,41 @@ export async function POST(req: Request) {
           name: fnName,
           content: toolResult,
         })
+      }
+    }
+
+    const totalTokens = totalPromptTokens + totalCompletionTokens
+    if (tenant) {
+      await completeAgentRun({
+        agentRunId,
+        tenantId: tenant.id,
+        status: "completed",
+        latencyMs: Date.now() - runStartedAt,
+        promptTokens: totalPromptTokens,
+        completionTokens: totalCompletionTokens,
+        totalTokens,
+      }).catch(() => {})
+
+      if (totalTokens > 0) {
+        const costUsd = estimateLlmCostUsd(
+          model,
+          totalPromptTokens,
+          totalCompletionTokens
+        )
+        await recordUsageCost({
+          tenantId: tenant.id,
+          shopDomain: tenant.shop_domain,
+          agentRunId,
+          sessionId: activeSessionId,
+          conversationId: activeConversationId,
+          provider,
+          modelId: model,
+          promptTokens: totalPromptTokens,
+          completionTokens: totalCompletionTokens,
+          totalTokens,
+          costUsd,
+          idempotencyKey: `cost:${agentRunId}`,
+        }).catch(() => {})
       }
     }
 

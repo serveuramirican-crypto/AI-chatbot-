@@ -10,6 +10,33 @@ import { parseCartProposal } from "@/lib/workflowHelpers"
 import type { VfEdge, VfNode, VfPlaybook } from "@/types/voiceflow"
 import type { ChatMessage } from "./useWorkflowExecutor"
 
+function resolveWidgetShopDomain(): string {
+  if (typeof window === "undefined") return ""
+  const sp = new URLSearchParams(window.location.search)
+  const fromParam = sp.get("shop")
+  if (fromParam) return fromParam
+  if (document.referrer) {
+    try {
+      return new URL(document.referrer).hostname
+    } catch {}
+  }
+  return ""
+}
+
+function getOrCreateVisitorId(): string {
+  if (typeof window === "undefined") return `vis_${Date.now()}`
+  try {
+    const existing = window.localStorage.getItem("vf_visitor_id")
+    if (existing) return existing
+    const created =
+      typeof crypto !== "undefined" ? crypto.randomUUID() : `vis_${Date.now()}`
+    window.localStorage.setItem("vf_visitor_id", created)
+    return created
+  } catch {
+    return typeof crypto !== "undefined" ? crypto.randomUUID() : `vis_${Date.now()}`
+  }
+}
+
 export function useVfWidgetExecutor() {
   const [checked, setChecked] = useState(false)
   const [isActive, setIsActive] = useState(false)
@@ -26,8 +53,51 @@ export function useVfWidgetExecutor() {
   const awaitingRef = useRef<VfStepAwait | null>(null)
   const messagesRef = useRef<ChatMessage[]>([])
   const hasStartedRef = useRef(false)
+  const activeWorkflowIdRef = useRef<string | undefined>(undefined)
   const sessionIdRef = useRef<string>(
     typeof crypto !== "undefined" ? crypto.randomUUID() : `vf_${Date.now()}`
+  )
+  const visitorIdRef = useRef<string>(getOrCreateVisitorId())
+
+  const trackEvent = useCallback(
+    (
+      ev:
+        | {
+            type: string
+            messageId?: string
+            idempotencyKey?: string
+            data?: Record<string, unknown>
+          }
+        | Array<{
+            type: string
+            messageId?: string
+            idempotencyKey?: string
+            data?: Record<string, unknown>
+          }>
+    ) => {
+      if (typeof window === "undefined") return
+      const list = Array.isArray(ev) ? ev : [ev]
+      if (list.length === 0) return
+      const shopDomain = resolveWidgetShopDomain()
+      const payload = {
+        shopDomain,
+        events: list.map((item) => ({
+          ...item,
+          sessionId: sessionIdRef.current,
+          conversationId: sessionIdRef.current,
+          visitorId: visitorIdRef.current,
+          workflowId: activeWorkflowIdRef.current,
+          timestamp: new Date().toISOString(),
+        })),
+      }
+      fetch("/api/analytics/track", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+        keepalive: true,
+      }).catch(() => {})
+    },
+    []
   )
 
   useEffect(() => {
@@ -110,6 +180,9 @@ export function useVfWidgetExecutor() {
             shopifyCapabilities: pb?.shopifyCapabilities,
             subPlaybooks: subPlaybooks.length > 0 ? subPlaybooks : undefined,
             sessionId: sessionIdRef.current,
+            conversationId: sessionIdRef.current,
+            visitorId: visitorIdRef.current,
+            shopDomain: resolveWidgetShopDomain(),
           }),
         })
         const data = await res.json()
@@ -163,6 +236,7 @@ export function useVfWidgetExecutor() {
     async (opts?: { startNodeId?: string; initialPortId?: string; userInput?: string }) => {
       setLoading(true)
       setRunState("running")
+      const startedAt = typeof performance !== "undefined" ? performance.now() : Date.now()
       const res = await executeVfGraph({
         nodes: nodesRef.current,
         edges: edgesRef.current,
@@ -173,6 +247,9 @@ export function useVfWidgetExecutor() {
         guard: guardRef.current,
         callbacks: {
           onMessage: (m) => {
+            const elapsedMs = Math.round(
+              (typeof performance !== "undefined" ? performance.now() : Date.now()) - startedAt
+            )
             setMessages((prev) => [
               ...prev,
               {
@@ -183,6 +260,35 @@ export function useVfWidgetExecutor() {
                 cartProposal: m.cartProposal,
               },
             ])
+            const batch: Array<{
+              type: string
+              messageId?: string
+              data?: Record<string, unknown>
+            }> = [
+              {
+                type: "message",
+                messageId: m.id,
+                data: {
+                  role: m.role === "user" ? "user" : "assistant",
+                  text: m.text,
+                  nodeId: m.nodeId,
+                  latencyMs: elapsedMs,
+                  hasButtons: Boolean(m.buttons && m.buttons.length > 0),
+                },
+              },
+            ]
+            if (m.cartProposal) {
+              batch.push({
+                type: "product_impression",
+                messageId: m.id,
+                data: {
+                  productId: m.cartProposal.productTitle || m.cartProposal.variantId,
+                  productTitle: m.cartProposal.productTitle,
+                  variantId: m.cartProposal.variantId,
+                },
+              })
+            }
+            trackEvent(batch)
           },
           onCallAI: callAI,
           onRunPlaybook: runPlaybook,
@@ -190,6 +296,21 @@ export function useVfWidgetExecutor() {
           onResolveCartItem: resolveCartItem,
         },
       })
+
+      if (res.logs && res.logs.length > 0) {
+        trackEvent(
+          res.logs.map((log) => ({
+            type: "workflow_step",
+            data: {
+              nodeId: log.nodeId,
+              nodeType: log.nodeType,
+              nodeLabel: log.nodeLabel,
+              status: log.status,
+              summary: log.summary,
+            },
+          }))
+        )
+      }
 
       varsRef.current = { ...res.variables }
       setLoading(false)
@@ -201,7 +322,7 @@ export function useVfWidgetExecutor() {
         setRunState("done")
       }
     },
-    [callAI, runPlaybook, resolveCartItem]
+    [callAI, runPlaybook, resolveCartItem, trackEvent]
   )
 
   // Bootstrap active published Voiceflow workflow
@@ -234,10 +355,18 @@ export function useVfWidgetExecutor() {
           nodesRef.current = wf.nodes
           edgesRef.current = wf.edges
           playbooksRef.current = pbs
+          activeWorkflowIdRef.current = activeId
           setIsActive(true)
           setChecked(true)
           if (!hasStartedRef.current) {
             hasStartedRef.current = true
+            trackEvent({
+              type: "session_start",
+              idempotencyKey: `session_start:${sessionIdRef.current}`,
+              data: {
+                locale: typeof navigator !== "undefined" ? navigator.language : "en",
+              },
+            })
             runFrom()
           }
           return
@@ -261,10 +390,16 @@ export function useVfWidgetExecutor() {
       if (!trimmed || !awaitingRef.current) return
       const awaiting = awaitingRef.current
 
+      const userMsgId = `${Date.now()}_u`
       setMessages((prev) => [
         ...prev,
-        { id: `${Date.now()}_u`, role: "user", text: trimmed },
+        { id: userMsgId, role: "user", text: trimmed },
       ])
+      trackEvent({
+        type: "message",
+        messageId: userMsgId,
+        data: { role: "user", text: trimmed },
+      })
 
       if (awaiting.mode === "text") {
         if (awaiting.saveVariable) varsRef.current[awaiting.saveVariable] = trimmed
@@ -299,11 +434,17 @@ export function useVfWidgetExecutor() {
     (label: string, btnId: string, msgId: string) => {
       if (!awaitingRef.current) return
       const awaiting = awaitingRef.current
+      const userBtnMsgId = `${Date.now()}_ub`
       setMessages((prev) =>
         prev
           .map((m) => (m.id === msgId ? { ...m, chosenButtonId: btnId } : m))
-          .concat({ id: `${Date.now()}_ub`, role: "user", text: label })
+          .concat({ id: userBtnMsgId, role: "user", text: label })
       )
+      trackEvent({
+        type: "message",
+        messageId: userBtnMsgId,
+        data: { role: "user", text: label, buttonId: btnId },
+      })
       runFrom({
         startNodeId: awaiting.nodeId,
         initialPortId: `btn:${btnId}`,
@@ -322,5 +463,6 @@ export function useVfWidgetExecutor() {
     runState,
     handleSend,
     handleButtonClick,
+    trackEvent,
   }
 }

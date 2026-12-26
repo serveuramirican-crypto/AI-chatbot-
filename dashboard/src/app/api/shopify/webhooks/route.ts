@@ -11,6 +11,9 @@ import {
   deleteShopifyProductFromWebhook,
   upsertSingleShopifyProductFromWebhook,
 } from "@/lib/shopify-sync"
+import { upsertOrderAndItems, recordOrderAttribution } from "@/lib/db/ecommerce"
+import { recordCheckoutAssistanceEvent } from "@/lib/db/analytics"
+import { resolveOrCreateTenant } from "@/lib/db/tenants"
 
 const processedWebhookMemory = new Set<string>()
 const MAX_MEMORY_WEBHOOK_IDS = 1000
@@ -104,7 +107,119 @@ export async function POST(req: NextRequest) {
       topic === "orders/paid" ||
       topic === "orders/fulfilled"
     ) {
-      // Phase 4 will attach full order attribution & analytics processing here.
+      const payload = JSON.parse(rawBody)
+      let resolvedTenantId = tenantId
+      if (!resolvedTenantId) {
+        const tenant = await resolveOrCreateTenant(shopDomain)
+        resolvedTenantId = tenant?.id ?? null
+      }
+      if (admin && resolvedTenantId && payload?.id) {
+        const orderId = String(payload.id)
+        const orderName = String(payload.name || `#${orderId}`)
+        const cartToken = payload.cart_token ? String(payload.cart_token) : undefined
+        const checkoutToken = payload.checkout_token ? String(payload.checkout_token) : undefined
+        const lineItems = Array.isArray(payload.line_items)
+          ? payload.line_items.map((li: any) => ({
+              lineItemId: String(li.id),
+              shopifyProductId: li.product_id ? String(li.product_id) : undefined,
+              shopifyVariantId: li.variant_id ? String(li.variant_id) : undefined,
+              title: String(li.title || "Item"),
+              variantTitle: li.variant_title ? String(li.variant_title) : undefined,
+              quantity: Number(li.quantity || 1),
+              unitPrice: li.price || "0.00",
+              lineTotal: (Number(li.price || 0) * Number(li.quantity || 1)).toFixed(2),
+            }))
+          : []
+
+        await upsertOrderAndItems({
+          tenantId: resolvedTenantId,
+          shopDomain,
+          orderId,
+          orderName,
+          customerId: payload.customer?.id ? String(payload.customer.id) : undefined,
+          customerEmail: payload.email || payload.contact_email || undefined,
+          checkoutId: checkoutToken,
+          cartId: cartToken,
+          currencyCode: payload.currency || "USD",
+          subtotalPrice: payload.subtotal_price || "0.00",
+          totalTax: payload.total_tax || "0.00",
+          totalShipping:
+            payload.total_shipping_price_set?.shop_money?.amount || "0.00",
+          totalPrice: payload.total_price || "0.00",
+          financialStatus: payload.financial_status || "pending",
+          fulfillmentStatus: payload.fulfillment_status || "unfulfilled",
+          shopifyCreatedAt: payload.created_at,
+          items: lineItems,
+        })
+
+        // Attribute order to AI if cart_token or variant matches an AI-added cart item
+        const variantIds = lineItems
+          .map((li: any) => li.shopifyVariantId)
+          .filter(Boolean)
+        let matchedCart: { cart_id: string; session_id: string | null } | null = null
+
+        if (cartToken) {
+          const { data: c } = await admin
+            .from("carts")
+            .select("cart_id, session_id")
+            .eq("tenant_id", resolvedTenantId)
+            .eq("cart_id", cartToken)
+            .maybeSingle()
+          if (c) matchedCart = c
+        }
+
+        if (!matchedCart && variantIds.length > 0) {
+          const since = new Date(Date.now() - 48 * 60 * 60 * 1000).toISOString()
+          const { data: aiItem } = await admin
+            .from("cart_items")
+            .select("cart_id")
+            .eq("tenant_id", resolvedTenantId)
+            .eq("added_by_ai", true)
+            .in("shopify_variant_id", variantIds)
+            .gte("updated_at", since)
+            .order("updated_at", { ascending: false })
+            .limit(1)
+            .maybeSingle()
+
+          if (aiItem?.cart_id) {
+            const { data: c } = await admin
+              .from("carts")
+              .select("cart_id, session_id")
+              .eq("tenant_id", resolvedTenantId)
+              .eq("cart_id", aiItem.cart_id)
+              .maybeSingle()
+            matchedCart = c ?? { cart_id: aiItem.cart_id, session_id: null }
+          }
+        }
+
+        if (matchedCart) {
+          await recordOrderAttribution({
+            attributionId: `attr_${orderId}`,
+            tenantId: resolvedTenantId,
+            shopDomain,
+            orderId,
+            orderName,
+            sessionId: matchedCart.session_id ?? undefined,
+            conversationId: matchedCart.session_id ?? undefined,
+            cartId: matchedCart.cart_id,
+            checkoutId: checkoutToken,
+            attributionCategory: "ai_assisted",
+            currencyCode: payload.currency || "USD",
+            attributedAmount: payload.total_price || "0.00",
+          })
+          await recordCheckoutAssistanceEvent({
+            tenantId: resolvedTenantId,
+            shopDomain,
+            stage: "checkout_completed",
+            sessionId: matchedCart.session_id ?? undefined,
+            conversationId: matchedCart.session_id ?? undefined,
+            cartId: matchedCart.cart_id,
+            checkoutId: checkoutToken,
+            attributionId: `attr_${orderId}`,
+            idempotencyKey: `checkout_completed:${orderId}`,
+          })
+        }
+      }
       status = "processed"
     } else {
       status = "ignored"

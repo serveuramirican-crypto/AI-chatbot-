@@ -18,6 +18,14 @@ import {
   FolderOpen,
   ChevronDown,
   ChevronRight,
+  BarChart3,
+  ShoppingBag,
+  ShoppingCart,
+  Headphones,
+  Activity,
+  Package,
+  DollarSign,
+  ShieldCheck,
   type LucideIcon,
 } from "lucide-react"
 
@@ -50,7 +58,16 @@ const folders: NavFolder[] = [
   },
   {
     name: 'Analytics Systeme',
-    items: [],
+    items: [
+      { name: 'Overview', href: '/analytics/overview', icon: BarChart3 },
+      { name: 'Sales Performance', href: '/analytics/sales', icon: ShoppingBag },
+      { name: 'Cart & Checkout', href: '/analytics/cart-checkout', icon: ShoppingCart },
+      { name: 'Customer Support', href: '/analytics/support', icon: Headphones },
+      { name: 'Agent Activity', href: '/analytics/activity', icon: Activity },
+      { name: 'Product Performance', href: '/analytics/products', icon: Package },
+      { name: 'Cost & ROI', href: '/analytics/cost-roi', icon: DollarSign },
+      { name: 'Quality & Reliability', href: '/analytics/quality', icon: ShieldCheck },
+    ],
   },
 ]
 
@@ -59,7 +76,7 @@ export function Sidebar() {
   const [isCollapsed, setIsCollapsed] = useState(false)
   const [openFolders, setOpenFolders] = useState<Record<string, boolean>>({
     'SYSEME V3': true,
-    'Analytics Systeme': false,
+    'Analytics Systeme': true,
   })
 
   const toggleFolder = (folderName: string) => {
