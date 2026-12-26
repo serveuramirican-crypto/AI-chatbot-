@@ -44,7 +44,7 @@ interface NavFolder {
 const navigation: NavItem[] = [
   { name: 'Overview', href: '/overview', icon: LayoutDashboard },
   { name: 'Client Tracking', href: '/client-tracking', icon: Users },
-  { name: 'Chats', href: '/chats', icon: MessageCircle },
+  { name: 'Chats V2', href: '/chats', icon: MessageCircle },
   { name: 'knowledge-base 101', href: '/knowledge-base', icon: Database },
   { name: 'Chat Playground', href: '/playground', icon: Terminal },
   { name: 'Canvas Flow', href: '/canvas-flow', icon: Workflow },
