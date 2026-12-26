@@ -1,4 +1,8 @@
-export type MessageRole = 'user' | 'agent' | 'admin';
+export type MessageRole = 'user' | 'agent' | 'admin' | 'assistant';
+
+export type ConversationStatus = 'active' | 'escalated' | 'resolved' | 'closed';
+
+export type ConversationFilter = 'all' | 'ai' | 'human' | 'escalated' | 'resolved';
 
 export interface ProductRecommendation {
   id?: string;
@@ -15,28 +19,38 @@ export interface ProductRecommendation {
   [key: string]: any;
 }
 
-// Matches the `chat_messages` table in Supabase
+export interface MessageFeedback {
+  rating?: 'good' | 'bad';
+  note?: string;
+}
+
+// Unified chat message (from `chat_messages` or `messages`)
 export interface ChatMessage {
   id: string;
   session_id: string;
   role: MessageRole;
   content: string;
   products?: ProductRecommendation[] | string | null;
+  metadata?: Record<string, any>;
+  feedback?: MessageFeedback | null;
   created_at: string;
 }
 
-// Matches the `chat_sessions` table in Supabase
+// Unified conversation/session (from `chat_sessions` or `conversations`)
 export interface ChatSession {
   id: string;
+  source?: 'chat_sessions' | 'conversations';
   user_name: string;
+  visitor_id?: string | null;
+  shop_domain?: string | null;
   is_taken_over: boolean;
+  status?: ConversationStatus;
+  tags?: string[];
+  notes?: string | null;
+  metadata?: Record<string, any>;
   last_interaction: string;
   created_at: string;
-  
-  // This array will be populated by our Supabase join query: `*, chat_messages(*)`
-  chat_messages?: ChatMessage[]; 
+  chat_messages?: ChatMessage[];
 }
 
-// Backward compatibility alias for the UI components if needed
 export type Conversation = ChatSession;
-

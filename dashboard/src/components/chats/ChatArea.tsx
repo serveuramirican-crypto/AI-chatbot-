@@ -1,24 +1,55 @@
-import { Conversation, ChatMessage, ProductRecommendation } from './types';
-import { Bot, User, ShieldAlert, ExternalLink } from 'lucide-react';
+"use client"
+
+import { useEffect, useRef } from 'react';
+import { Conversation, ChatMessage, ProductRecommendation, MessageFeedback } from './types';
+import {
+  Bot,
+  ShieldAlert,
+  ExternalLink,
+  ThumbsUp,
+  ThumbsDown,
+  MessageSquare,
+} from 'lucide-react';
 
 interface ChatAreaProps {
   conversation: Conversation;
+  onRateMessage?: (messageId: string, feedback: MessageFeedback) => void;
 }
 
-export function ChatArea({ conversation }: ChatAreaProps) {
-  // Sort messages by created_at safely
+export function ChatArea({ conversation, onRateMessage }: ChatAreaProps) {
+  const bottomRef = useRef<HTMLDivElement>(null);
+
   const messages = [...(conversation.chat_messages || [])].sort((a, b) => {
     const timeA = a.created_at ? new Date(a.created_at).getTime() : 0;
     const timeB = b.created_at ? new Date(b.created_at).getTime() : 0;
     return (isNaN(timeA) ? 0 : timeA) - (isNaN(timeB) ? 0 : timeB);
   });
 
+  useEffect(() => {
+    bottomRef.current?.scrollIntoView({ behavior: 'smooth' });
+  }, [conversation.id, messages.length]);
+
+  if (messages.length === 0) {
+    return (
+      <div className="flex-1 flex flex-col items-center justify-center bg-[#0c0d10] text-zinc-400 p-8">
+        <MessageSquare className="w-8 h-8 text-zinc-500 mb-3" />
+        <p className="text-sm font-semibold text-zinc-200">No messages in this conversation yet</p>
+        <p className="text-xs text-zinc-500 mt-1">New interactions will appear here in real time.</p>
+      </div>
+    );
+  }
+
   return (
-    <div className="flex-1 overflow-y-auto p-6 bg-[#000000] text-zinc-300">
-      <div className="max-w-4xl mx-auto space-y-6">
+    <div className="flex-1 overflow-y-auto px-6 py-6 bg-[#0c0d10] text-zinc-200">
+      <div className="max-w-4xl mx-auto space-y-5">
         {messages.map((msg, index) => (
-          <MessageBubble key={msg.id || `msg-${index}`} message={msg} />
+          <MessageBubble
+            key={msg.id || `msg-${index}`}
+            message={msg}
+            onRateMessage={onRateMessage}
+          />
         ))}
+        <div ref={bottomRef} />
       </div>
     </div>
   );
@@ -30,7 +61,6 @@ function parseMessageContent(content: string): { cleanText: string; options: str
   let text = content;
   const options: string[] = [];
 
-  // Extract <options>[...]</options>
   const optionsMatch = text.match(/<options>\s*(\[[\s\S]*?\])\s*<\/options>/);
   if (optionsMatch) {
     try {
@@ -40,11 +70,10 @@ function parseMessageContent(content: string): { cleanText: string; options: str
           if (typeof opt === 'string' && opt.trim()) options.push(opt.trim());
         });
       }
-    } catch (e) {}
+    } catch {}
     text = text.replace(/\s*<options>\s*\[[\s\S]*?\]\s*<\/options>/g, '').trimEnd();
   }
 
-  // Extract [BUTTON]Label[/BUTTON]
   const btnRegex = /\[BUTTON\](.*?)\[\/BUTTON\]/g;
   let match;
   while ((match = btnRegex.exec(text)) !== null) {
@@ -61,21 +90,30 @@ function formatProductPrice(price: number | string | undefined | null): string {
   return String(price);
 }
 
-function getNormalizedProducts(products: ProductRecommendation[] | string | undefined | null): ProductRecommendation[] {
+function getNormalizedProducts(
+  products: ProductRecommendation[] | string | undefined | null
+): ProductRecommendation[] {
   if (!products) return [];
   if (Array.isArray(products)) return products;
   if (typeof products === 'string') {
     try {
       const parsed = JSON.parse(products);
       if (Array.isArray(parsed)) return parsed;
-    } catch (e) {}
+    } catch {}
   }
   return [];
 }
 
-function MessageBubble({ message }: { message: ChatMessage }) {
+function MessageBubble({
+  message,
+  onRateMessage,
+}: {
+  message: ChatMessage;
+  onRateMessage?: (messageId: string, feedback: MessageFeedback) => void;
+}) {
   const isUser = message.role === 'user';
   const isAdmin = message.role === 'admin';
+  const isAi = !isUser && !isAdmin;
 
   const { cleanText, options } = parseMessageContent(message.content || '');
   const productsList = getNormalizedProducts(message.products);
@@ -87,113 +125,149 @@ function MessageBubble({ message }: { message: ChatMessage }) {
     return d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
   })();
 
+  const currentRating = message.feedback?.rating;
+
   return (
-    <div className={`flex gap-4 ${isUser ? 'justify-end' : 'justify-start'}`}>
-      {/* Avatar for agent/admin */}
+    <div className={`group flex gap-3 ${isUser ? 'justify-end' : 'justify-start items-end'}`}>
+      {/* Avatar for AI / Admin */}
       {!isUser && (
-        <div className={`w-8 h-8 rounded-full flex items-center justify-center shrink-0 mt-1 ${isAdmin ? 'bg-orange-500/20 text-orange-500' : 'bg-zinc-800 text-zinc-400'}`}>
-          {isAdmin ? <ShieldAlert className="w-4 h-4" /> : <Bot className="w-4 h-4" />}
+        <div
+          className={`w-7 h-7 rounded-full flex items-center justify-center shrink-0 mb-1 ${
+            isAdmin
+              ? 'bg-orange-500/20 text-orange-400 border border-orange-500/30'
+              : 'bg-amber-600/20 text-amber-400 border border-amber-500/30'
+          }`}
+        >
+          {isAdmin ? <ShieldAlert className="w-3.5 h-3.5" /> : <Bot className="w-3.5 h-3.5" />}
         </div>
       )}
 
-      <div className={`flex flex-col gap-2 max-w-[80%]`}>
+      <div className={`flex flex-col gap-2 max-w-[78%] ${isUser ? 'items-end' : 'items-start'}`}>
         {/* Message Bubble */}
-        <div
-          className={`px-4 py-3 rounded-2xl ${
-            isUser
-              ? 'bg-[#1a1a1a] text-white rounded-br-sm'
-              : isAdmin
-              ? 'bg-orange-500/10 border border-orange-500/20 text-orange-100 rounded-bl-sm'
-              : 'bg-[#1a1a1a] text-white rounded-bl-sm'
-          }`}
-        >
-          <div className="text-sm whitespace-pre-wrap leading-relaxed">{cleanText || message.content}</div>
-        </div>
+        {(cleanText || message.content) && (
+          <div className="flex items-end gap-2">
+            <div
+              dir="auto"
+              className={`px-4 py-3 rounded-2xl text-[13.5px] leading-relaxed whitespace-pre-wrap ${
+                isUser
+                  ? 'bg-[#1a6be0] text-white rounded-br-sm shadow-sm'
+                  : isAdmin
+                  ? 'bg-orange-500/15 border border-orange-500/30 text-orange-50 rounded-bl-sm'
+                  : 'bg-[#1e1f24] text-zinc-100 rounded-bl-sm'
+              }`}
+            >
+              {cleanText || message.content}
+            </div>
 
-        {/* Options / Quick Reply Badges */}
-        {!isUser && options.length > 0 && (
-          <div className="flex flex-wrap gap-1.5 mt-0.5">
-            {options.map((opt, idx) => (
+            {/* AI Response Quality Rating */}
+            {isAi && onRateMessage && (
               <div
-                key={idx}
-                className="px-3 py-1.5 text-xs rounded-full border border-blue-500/40 bg-blue-500/10 text-blue-400 font-medium flex items-center gap-1.5 shadow-sm"
+                className={`flex items-center gap-1 transition-opacity ${
+                  currentRating ? 'opacity-100' : 'opacity-0 group-hover:opacity-100'
+                }`}
               >
-                <span className="w-1.5 h-1.5 rounded-full bg-blue-400" />
-                {opt}
+                <button
+                  type="button"
+                  onClick={() => onRateMessage(message.id, { rating: 'good' })}
+                  className={`p-1 rounded hover:bg-zinc-800 transition-colors ${
+                    currentRating === 'good' ? 'text-emerald-400' : 'text-zinc-500 hover:text-zinc-300'
+                  }`}
+                  title="Good AI response"
+                >
+                  <ThumbsUp className="w-3.5 h-3.5" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => onRateMessage(message.id, { rating: 'bad' })}
+                  className={`p-1 rounded hover:bg-zinc-800 transition-colors ${
+                    currentRating === 'bad' ? 'text-red-400' : 'text-zinc-500 hover:text-zinc-300'
+                  }`}
+                  title="Flag incorrect or incomplete AI response"
+                >
+                  <ThumbsDown className="w-3.5 h-3.5" />
+                </button>
               </div>
-            ))}
+            )}
           </div>
         )}
 
-        {/* Timestamp */}
-        {timestampString && (
-          <div className={`text-[10px] text-zinc-500 ${isUser ? 'text-right' : 'text-left'} px-1`}>
-            {timestampString} {isAdmin && '• Admin'}
+        {/* Quick Reply / Suggested Option Chips matching Screenshot 2 */}
+        {!isUser && options.length > 0 && (
+          <div className="flex flex-wrap gap-2 mt-0.5">
+            {options.map((opt, idx) => (
+              <span
+                key={idx}
+                dir="auto"
+                className="px-3.5 py-2 text-xs rounded-xl border border-[#1d4f91] bg-[#081629] text-zinc-100 font-medium"
+              >
+                {opt}
+              </span>
+            ))}
           </div>
         )}
 
         {/* Product Recommendations */}
         {productsList.length > 0 && (
-          <div className="flex gap-4 overflow-x-auto pb-4 pt-2">
+          <div className="flex gap-3 overflow-x-auto pb-2 pt-1 max-w-full">
             {productsList.map((product, idx) => {
-              const imgUrl = product.image_url || product.image || 'https://placehold.co/400x300?text=Product';
+              const imgUrl =
+                product.image_url || product.image || 'https://placehold.co/400x300?text=Product';
               const formattedPrice = formatProductPrice(product.price);
-              
-              const CardContent = (
-                <div className="min-w-[180px] max-w-[220px] bg-[#1a1a1a] rounded-xl overflow-hidden border border-zinc-800/50 hover:border-zinc-700 transition-colors cursor-pointer group flex flex-col h-full">
-                  <div className="relative h-36 w-full bg-zinc-800 overflow-hidden">
+
+              return (
+                <a
+                  key={idx}
+                  href={product.link || '#'}
+                  target={product.link ? '_blank' : undefined}
+                  rel="noopener noreferrer"
+                  className="min-w-[180px] max-w-[210px] bg-[#17181c] rounded-xl overflow-hidden border border-zinc-800 hover:border-zinc-600 transition-colors flex flex-col shrink-0"
+                >
+                  <div className="relative h-32 w-full bg-zinc-900 overflow-hidden">
                     <img
                       src={imgUrl}
                       alt={product.name || 'Product'}
-                      className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
+                      className="w-full h-full object-cover"
                       onError={(e) => {
-                        // Fallback image if source URL fails to load
-                        (e.target as HTMLImageElement).src = 'https://placehold.co/400x300?text=Product';
+                        (e.target as HTMLImageElement).src =
+                          'https://placehold.co/400x300/18181b/71717a?text=Product';
                       }}
                     />
                   </div>
-                  <div className="p-3 flex-1 flex flex-col justify-between">
-                    <div>
-                      <div className="text-sm font-medium text-white truncate flex items-center justify-between gap-1">
-                        <span className="truncate">{product.name || 'Product'}</span>
-                        {product.link && <ExternalLink className="w-3.5 h-3.5 text-zinc-400 shrink-0" />}
-                      </div>
-                      {formattedPrice && (
-                        <div className="text-xs text-blue-400 font-semibold mt-1">{formattedPrice}</div>
-                      )}
-                      {product.description && (
-                        <p className="text-[11px] text-zinc-400 mt-1 line-clamp-2">{product.description}</p>
-                      )}
+                  <div className="p-2.5 flex flex-col gap-1">
+                    <div className="text-xs font-medium text-zinc-100 line-clamp-1">
+                      {product.name || 'Product'}
                     </div>
+                    {formattedPrice && (
+                      <div className="text-xs font-semibold text-blue-400">{formattedPrice}</div>
+                    )}
+                    {product.link && (
+                      <div className="flex items-center gap-1 text-[10px] text-zinc-400 mt-0.5">
+                        <span>View product</span>
+                        <ExternalLink className="w-2.5 h-2.5" />
+                      </div>
+                    )}
                   </div>
-                </div>
-              );
-
-              return product.link ? (
-                <a
-                  key={product.id || `prod-${idx}`}
-                  href={product.link}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="no-underline"
-                >
-                  {CardContent}
                 </a>
-              ) : (
-                <div key={product.id || `prod-${idx}`}>{CardContent}</div>
               );
             })}
           </div>
         )}
-      </div>
 
-      {/* Avatar for user (optional, right side) */}
-      {isUser && (
-        <div className="w-8 h-8 rounded-full bg-blue-600/20 text-blue-500 flex items-center justify-center shrink-0 mt-1">
-          <User className="w-4 h-4" />
-        </div>
-      )}
+        {/* Timestamp & Status */}
+        {(timestampString || isAdmin || currentRating === 'bad') && (
+          <div
+            className={`flex items-center gap-1.5 text-[10px] text-zinc-500 px-1 ${
+              isUser ? 'justify-end' : 'justify-start'
+            }`}
+          >
+            {timestampString && <span>{timestampString}</span>}
+            {isAdmin && <span className="text-orange-400 font-medium">• Human Agent</span>}
+            {currentRating === 'bad' && (
+              <span className="text-red-400 font-medium">• Flagged for review</span>
+            )}
+          </div>
+        )}
+      </div>
     </div>
   );
 }
-
